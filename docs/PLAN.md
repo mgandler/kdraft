@@ -124,6 +124,39 @@ Example:
 | Realistic view | `kicad-cli pcb render` |
 | Sheet frame, title block | `.kicad_wks`, title block, project text variables |
 
+## Board and model sources (proposal, 2026-12)
+
+A document has at most one **board source** and any number of **model
+sources**.
+
+- `BoardSource` is an enum: `Kicad { board, variant, kicad_cli }` and
+  `Odb { job, step }`. Both produce the same `kdraft_board::Board` model
+  (outline, holes with spans, footprints with pads, stack-up, BOM rows,
+  title fields) through one trait, `BoardReader`
+  (`fingerprint(path) -> Hash`, `load(path, opts) -> Board`,
+  `capabilities() -> Caps`). Capabilities say what a source can give:
+  kicad-cli plots, 3D renders, schematic BOM, project drawing sheet, layer
+  features. The engine asks capabilities, never the source kind, so there
+  is no `if kicad` in it; views whose needs are not met are disabled with
+  the reason from the capability (for example "3D render needs a KiCad
+  board").
+- Layer graphics go through a `LayerArt` provider per source: KiCad
+  plots via kicad-cli or the native board geometry; ODB++ from the
+  features files. Net membership is part of it (KiCad: `(net ...)` of
+  items; ODB++: eda/data FID references), so net groups work for both.
+- Fingerprint: blake3 of the file, or for a directory of the sorted
+  relative paths, sizes and contents; archives hash the archive file.
+  Change detection watches the file or the directory tree.
+- File format: `(source (board "x.kicad_pcb") ...)` stays as it is and
+  means KiCad; ODB++ is `(source (odb "job.tgz" (step "pcb")) ...)`. Old
+  documents load unchanged.
+- **Model sources** (STEP, after the kernel decision): `(model (id m1)
+  (file "case.step") (hash ...))` entries next to the board source. They
+  feed a separate "model view" item and are not boards: no layers, nets
+  or drills. A document may have models and no board (`kdraft doc new
+  part.step`); every board-dependent item and command then reports "no
+  board in this document" instead of failing.
+
 ## Sync pipeline
 
 1. File watcher sees a board/project/schematic change, debounces.
