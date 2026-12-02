@@ -102,6 +102,22 @@ pub fn key_of(layer: &str) -> String {
     }
 }
 
+/// The KiCad layer whose palette entry colours a layer that has none of
+/// its own: kdraft names layers of other tools (ODB++ jobs) by kind,
+/// `Doc.n`, `Mask.n`, `Silk.n`, `Paste.n`, `Rout.n`.
+pub fn kin_of(layer: &str) -> Option<&'static str> {
+    let (prefix, n) = layer.split_once('.')?;
+    n.parse::<u32>().ok()?;
+    Some(match prefix {
+        "Doc" => "Dwgs.User",
+        "Mask" => "F.Mask",
+        "Silk" => "F.SilkS",
+        "Paste" => "F.Paste",
+        "Rout" => "Edge.Cuts",
+        _ => return None,
+    })
+}
+
 /// The keys an editor lists: copper front, inner 1..`inner`, back, the
 /// technical layers, then the roles.
 pub fn editor_keys(inner: usize) -> Vec<String> {
@@ -136,7 +152,9 @@ impl Palette {
     /// palette's entries repeat its inner colours.
     pub fn layer(&self, layer: &str) -> Option<(Rgba, f64)> {
         let key = key_of(layer);
-        let c = self.colors.get(&key).copied().or_else(|| {
+        let c = self.colors.get(&key).copied();
+        let c = c.or_else(|| self.colors.get(kin_of(layer)?).copied());
+        let c = c.or_else(|| {
             let n: usize = key.strip_prefix("copper.in")?.parse().ok()?;
             let inner: Vec<Rgba> = (1..=64)
                 .map_while(|i| self.colors.get(&format!("copper.in{i}")).copied())
@@ -467,6 +485,26 @@ pub const KICAD_CLASSIC: &[(&str, [u8; 4])] = &[
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn layers_of_other_tools_take_their_kins_colour() {
+        for name in [KICAD_DEFAULT_PAPER, LAYER, GREY, BLACK] {
+            let p = Palette::builtin(name).unwrap();
+            assert_eq!(p.layer("Doc.3"), p.layer("Dwgs.User"), "{name}");
+            assert_eq!(p.layer("Mask.1"), p.layer("F.Mask"), "{name}");
+            assert_eq!(p.layer("Silk.2"), p.layer("F.SilkS"), "{name}");
+            assert_eq!(p.layer("Paste.1"), p.layer("F.Paste"), "{name}");
+            assert_eq!(p.layer("Rout.1"), p.layer("Edge.Cuts"), "{name}");
+            assert!(p.layer("Doc.1").is_some());
+        }
+        assert_eq!(kin_of("Doc.x"), None);
+        assert_eq!(kin_of("Dwgs.User"), None);
+        // A palette entry of the layer's own wins.
+        let mut p = Palette::builtin(LAYER).unwrap();
+        p.colors.insert("Doc.1".into(), Rgba::rgb(1, 2, 3));
+        assert_eq!(p.layer("Doc.1").unwrap().0, Rgba::rgb(1, 2, 3));
+    }
+
     use super::*;
     use crate::style::{adapt_for_paper, contrast, to_hsl, PAPER_CONTRAST};
     use proptest::prelude::*;

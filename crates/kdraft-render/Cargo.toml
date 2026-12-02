@@ -19,5 +19,6 @@ ttf-parser.workspace = true
 tiny-skia.workspace = true
 
 [dev-dependencies]
+kdraft-odb.workspace = true
 tiny-skia.workspace = true
 tempfile.workspace = true

@@ -8,6 +8,7 @@
 mod cache;
 mod error;
 pub mod fixture;
+mod format;
 pub mod jobs;
 mod kicad_cli;
 pub mod kicad_theme;
@@ -19,6 +20,10 @@ pub mod stub;
 
 pub use cache::{Cache, CacheKey};
 pub use error::SourceError;
+pub use format::{
+    detect_format, fingerprint, load_board, unavailable_reason, BoardFormat, Capabilities,
+};
+pub use kdraft_odb::OdbError;
 pub use kicad_cli::{
     candidates, discover, list_installs, resolve, Capability, CliSource, Environment, Install,
     KicadCli, Os, SystemEnvironment, Version, ENV_VAR,

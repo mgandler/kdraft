@@ -50,10 +50,39 @@ pub struct Document {
     pub extra: Vec<Value>,
 }
 
+/// What kind of board source a document refers to.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum BoardFormat {
+    /// A `.kicad_pcb` file: `(source (board "x.kicad_pcb"))`.
+    #[default]
+    Kicad,
+    /// An ODB++ job (folder or archive) and the step used as the board:
+    /// `(source (odb "job.tgz" (step "pcb")))`. `None`: the job's only or
+    /// obvious board step.
+    Odb { step: Option<String> },
+}
+
+impl BoardFormat {
+    pub fn is_odb(&self) -> bool {
+        matches!(self, BoardFormat::Odb { .. })
+    }
+
+    /// `KiCad board` or `ODB++ job`.
+    pub fn label(&self) -> &'static str {
+        match self {
+            BoardFormat::Kicad => "KiCad board",
+            BoardFormat::Odb { .. } => "ODB++ job",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Source {
-    /// Board path, relative to the document's folder, `/`-separated.
+    /// Board path (file, or ODB++ job folder or archive), relative to the
+    /// document's folder, `/`-separated.
     pub board: String,
+    /// What `board` is.
+    pub format: BoardFormat,
     pub variant: Option<String>,
     /// `kicad-cli` version string last used to generate views.
     pub kicad_cli: Option<String>,

@@ -24,6 +24,19 @@ impl App {
         self.dialogs.native = on;
     }
 
+    /// Why a catalogue entry cannot run for this document's source, for
+    /// its tooltip (KiCad-only features in an ODB++ document).
+    pub fn unavailable(&self, e: &Entry) -> Option<&'static str> {
+        match &e.run {
+            Run::Cmd { name, .. }
+                if *name == "item.add_view" && e.run_kind() == Some("render3d") =>
+            {
+                (!self.s.capabilities().kicad_cli).then_some(crate::strings::NO_3D_ODB)
+            }
+            _ => None,
+        }
+    }
+
     /// Whether a catalogue entry can run now.
     pub fn enabled(&self, e: &Entry) -> bool {
         let has_doc = self.s.current_page_index().is_some();
@@ -31,6 +44,12 @@ impl App {
         match &e.run {
             Run::Cmd { name, .. } => {
                 if !has_doc {
+                    return false;
+                }
+                if *name == "item.add_view"
+                    && e.run_kind() == Some("render3d")
+                    && !self.s.capabilities().kicad_cli
+                {
                     return false;
                 }
                 if name.starts_with("item.") || name.starts_with("layout.") {
@@ -53,6 +72,7 @@ impl App {
                     A::Open
                     | A::Settings
                     | A::OpenBoard
+                    | A::OpenOdbFolder
                     | A::Palette
                     | A::Shortcuts
                     | A::About
@@ -126,6 +146,7 @@ impl App {
         match a {
             A::Open => self.ask(DialogKind::Open),
             A::OpenBoard => self.ask(DialogKind::OpenBoard),
+            A::OpenOdbFolder => self.ask(DialogKind::OpenOdbFolder),
             A::Save => self.run(UiAction::Save),
             A::SaveAs => self.ask(DialogKind::SaveAs),
             A::ExportPdf => self.ask(DialogKind::ExportPdf),
@@ -271,7 +292,10 @@ impl App {
     pub fn ask(&mut self, kind: DialogKind) {
         let doc = self.s.doc_path().map(Path::to_path_buf);
         let initial: Option<PathBuf> = match kind {
-            DialogKind::Open | DialogKind::OpenBoard | DialogKind::ChooseSheet => doc
+            DialogKind::Open
+            | DialogKind::OpenBoard
+            | DialogKind::OpenOdbFolder
+            | DialogKind::ChooseSheet => doc
                 .clone()
                 .or_else(|| self.settings.recent.first().cloned()),
             DialogKind::SaveAs => doc.clone(),
@@ -288,6 +312,7 @@ impl App {
             let text = match kind {
                 DialogKind::Open
                 | DialogKind::OpenBoard
+                | DialogKind::OpenOdbFolder
                 | DialogKind::ChooseSheet
                 | DialogKind::KicadCli
                 | DialogKind::KicadTheme
@@ -303,7 +328,9 @@ impl App {
     /// A path chosen in a dialog or typed into the prompt.
     pub fn dialog_done(&mut self, kind: DialogKind, p: PathBuf) {
         match kind {
-            DialogKind::Open | DialogKind::OpenBoard => self.run(UiAction::OpenPath(p)),
+            DialogKind::Open | DialogKind::OpenBoard | DialogKind::OpenOdbFolder => {
+                self.run(UiAction::OpenPath(p))
+            }
             DialogKind::SaveAs => {
                 let p = if p.extension().is_none() {
                     p.with_extension("kdraft")
@@ -364,7 +391,7 @@ impl App {
     /// Starts the schematic BOM export when the document has BOM tables
     /// and kicad-cli is available.
     pub(crate) fn request_bom(&mut self) {
-        if self.bom_running {
+        if self.bom_running || !self.s.capabilities().schematic_bom {
             return;
         }
         let KicadState::Found(cli) = &self.kicad else {

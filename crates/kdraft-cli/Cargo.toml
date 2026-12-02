@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 kdraft-sexpr.workspace = true
 kdraft-board.workspace = true
+kdraft-odb.workspace = true
 kdraft-source.workspace = true
 kdraft-doc.workspace = true
 kdraft-sheet.workspace = true

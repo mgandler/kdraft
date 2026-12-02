@@ -262,6 +262,14 @@ impl App {
     fn prefs_kicad(&mut self, ui: &mut egui::Ui) {
         let t = self.tokens();
         heading(ui, "KiCad");
+        if self.s.board().is_some() && !self.s.capabilities().kicad_cli {
+            ui.label(
+                egui::RichText::new(
+                    "The open document draws an ODB++ job: kicad-cli is not used for it.",
+                )
+                .color(t.text_secondary),
+            );
+        }
         let in_use = match (&self.kicad, self.kicad_source) {
             (KicadState::Found(c), src) => format!(
                 "In use: kicad-cli {} at {}{}",

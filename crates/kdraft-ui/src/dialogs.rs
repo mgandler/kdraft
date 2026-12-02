@@ -12,6 +12,8 @@ use std::sync::Arc;
 pub enum DialogKind {
     Open,
     OpenBoard,
+    /// An ODB++ job stored as a folder (a folder picker).
+    OpenOdbFolder,
     SaveAs,
     ExportPdf,
     ExportPng,
@@ -36,6 +38,7 @@ impl DialogKind {
         match self {
             DialogKind::Open => "Open document or board",
             DialogKind::OpenBoard => "New drawing set from a board",
+            DialogKind::OpenOdbFolder => "Open ODB++ job folder",
             DialogKind::SaveAs => "Save document as",
             DialogKind::ExportPdf => "Export PDF",
             DialogKind::ExportPng => "Export PNG",
@@ -54,13 +57,21 @@ impl DialogKind {
         match self {
             DialogKind::Open => &[
                 (
-                    "kdraft documents and KiCad boards",
-                    &["kdraft", "kicad_pcb"],
+                    "kdraft documents, KiCad boards and ODB++ jobs",
+                    &["kdraft", "kicad_pcb", "tgz", "gz", "tar", "zip"],
                 ),
                 ("kdraft documents", &["kdraft"]),
                 ("KiCad boards", &["kicad_pcb"]),
+                ("ODB++ jobs", &["tgz", "gz", "tar", "zip"]),
             ],
-            DialogKind::OpenBoard => &[("KiCad boards", &["kicad_pcb"])],
+            DialogKind::OpenBoard => &[
+                (
+                    "KiCad boards and ODB++ jobs",
+                    &["kicad_pcb", "tgz", "gz", "tar", "zip"],
+                ),
+                ("KiCad boards", &["kicad_pcb"]),
+                ("ODB++ jobs", &["tgz", "gz", "tar", "zip"]),
+            ],
             DialogKind::SaveAs | DialogKind::NetGroupsImport => {
                 &[("kdraft documents", &["kdraft"])]
             }
@@ -70,7 +81,7 @@ impl DialogKind {
             DialogKind::ChooseSheet | DialogKind::DefaultSheet => {
                 &[("KiCad drawing sheets", &["kicad_wks"])]
             }
-            DialogKind::KicadCli => &[],
+            DialogKind::KicadCli | DialogKind::OpenOdbFolder => &[],
             DialogKind::KicadTheme | DialogKind::PaletteImport | DialogKind::PaletteExport => {
                 &[("JSON", &["json"])]
             }
@@ -138,7 +149,9 @@ impl Dialogs {
                         }
                     }
                 }
-                let r = if kind.saves() {
+                let r = if kind == DialogKind::OpenOdbFolder {
+                    d.pick_folder()
+                } else if kind.saves() {
                     d.save_file()
                 } else {
                     d.pick_file()

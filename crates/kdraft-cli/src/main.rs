@@ -26,28 +26,41 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Summarise a board: size, layers, stackup, parts, holes, title block.
+    /// For an ODB++ job (folder, .tgz, .tar, .zip): steps and the layer
+    /// matrix too.
     Inspect {
         board: PathBuf,
         #[arg(long)]
         json: bool,
+        /// ODB++: the step to summarise (default: the board step).
+        #[arg(long)]
+        step: Option<String>,
         /// List the nets with their KiCad net classes (from the project
-        /// file next to the board) and pad, track, via and zone counts.
+        /// file next to the board) and pad, track, via and zone counts;
+        /// for an ODB++ job its nets and copper counts.
         #[arg(long)]
         nets: bool,
     },
-    /// Print the drill table aggregated from pads and vias.
+    /// Print the drill table aggregated from pads, vias and (ODB++) drill
+    /// layers.
     DrillTable {
         board: PathBuf,
         #[arg(long)]
         json: bool,
+        /// ODB++: the step to read (default: the board step).
+        #[arg(long)]
+        step: Option<String>,
     },
-    /// Semantic change report between two boards. Exit code 0 if they are
-    /// equivalent, 1 if there are changes.
+    /// Semantic change report between two boards (KiCad files or ODB++
+    /// jobs). Exit code 0 if they are equivalent, 1 if there are changes.
     Diff {
         old: PathBuf,
         new: PathBuf,
         #[arg(long)]
         json: bool,
+        /// ODB++: the step to read from both (default: the board step).
+        #[arg(long)]
+        step: Option<String>,
     },
     /// Check that an S-expression file parses and writes back byte for byte.
     SexprCheck { file: PathBuf },
@@ -155,9 +168,14 @@ enum SpikeCommand {
 
 #[derive(Subcommand)]
 enum DocCommand {
-    /// Create a default drawing document for a board.
+    /// Create a default drawing document for a board: a .kicad_pcb, or an
+    /// ODB++ job (folder, .tgz, .tar, .zip).
     New {
         board: PathBuf,
+        /// ODB++: the step to use as the board (default: the job's only or
+        /// obvious board step).
+        #[arg(long)]
+        step: Option<String>,
         #[arg(short, long)]
         output: PathBuf,
         /// Overwrite an existing output file.
@@ -184,12 +202,13 @@ enum DocCommand {
 /// board sheet if set, else the built-in default.
 fn project_sheet(
     board: &Path,
+    caps: kdraft_source::Capabilities,
 ) -> Result<(
     kdraft_sheet::SheetChoice,
     kdraft_sheet::SheetOrigin,
     kdraft_sheet::WksFile,
 )> {
-    let project = match kdraft_sheet::Project::for_board(board) {
+    let project = match kdraft_sheet::Project::for_board(board).filter(|_| caps.project) {
         Some(p) => Some((
             kdraft_sheet::Project::load(&p)?,
             p.parent().map(Path::to_path_buf).unwrap_or_default(),
@@ -294,8 +313,32 @@ fn spike_s1(
     })
 }
 
+/// Whether the document at `file` refers to an ODB++ job (false when it
+/// cannot be read; opening it reports that).
+fn doc_is_odb(file: &Path) -> bool {
+    std::fs::read_to_string(file)
+        .ok()
+        .and_then(|t| kdraft_doc::Document::parse(&t).ok())
+        .is_some_and(|d| d.source.format.is_odb())
+}
+
+/// The format of `path`, with `step` for an ODB++ job.
+fn format_of(path: &Path, step: Option<&str>) -> kdraft_source::BoardFormat {
+    match kdraft_source::detect_format(path) {
+        kdraft_source::BoardFormat::Odb { .. } => kdraft_source::BoardFormat::Odb {
+            step: step.map(str::to_string),
+        },
+        f => f,
+    }
+}
+
+fn load_step(path: &Path, step: Option<&str>) -> Result<Board> {
+    kdraft_source::load_board(path, &format_of(path, step))
+        .with_context(|| format!("loading {}", path.display()))
+}
+
 fn load(path: &Path) -> Result<Board> {
-    Board::load(path).with_context(|| format!("loading {}", path.display()))
+    load_step(path, None)
 }
 
 fn print_json<T: serde::Serialize>(v: &T) -> Result<()> {
@@ -311,9 +354,45 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Inspect {
             board,
             json,
+            step,
+            nets: false,
+        } if kdraft_odb::is_job(&board) => {
+            let job = kdraft_odb::Job::open(&board)
+                .with_context(|| format!("reading {}", board.display()))?;
+            if let Some(s) = &step {
+                if !job
+                    .matrix
+                    .steps
+                    .iter()
+                    .any(|x| x.name.eq_ignore_ascii_case(s))
+                {
+                    anyhow::bail!(
+                        "{}: no step {s} (steps: {})",
+                        board.display(),
+                        job.matrix
+                            .steps
+                            .iter()
+                            .map(|x| x.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                }
+            }
+            let sum = job.summary(step.as_deref());
+            if json {
+                print_json(&sum)?;
+            } else {
+                print!("{}", sum.text());
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Inspect {
+            board,
+            json,
             nets: true,
+            step,
         } => {
-            let b = load(&board)?;
+            let b = load_step(&board, step.as_deref())?;
             let rows = report::nets(&board, &b);
             if json {
                 print_json(&rows)?;
@@ -332,8 +411,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Command::DrillTable { board, json } => {
-            let b = load(&board)?;
+        Command::DrillTable { board, json, step } => {
+            let b = load_step(&board, step.as_deref())?;
             let rows = b.drill_table();
             if json {
                 print_json(&rows)?;
@@ -342,9 +421,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Command::Diff { old, new, json } => {
-            let a = load(&old)?;
-            let b = load(&new)?;
+        Command::Diff {
+            old,
+            new,
+            json,
+            step,
+        } => {
+            let a = load_step(&old, step.as_deref())?;
+            let b = load_step(&new, step.as_deref())?;
             let d = kdraft_board::diff(&a, &b);
             if json {
                 print_json(&report::DiffReport {
@@ -405,6 +489,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Command::Doc(DocCommand::New {
             board,
+            step,
             output,
             force,
             kicad_cli,
@@ -414,11 +499,19 @@ fn run(cli: Cli) -> Result<ExitCode> {
             if output.exists() && !force {
                 anyhow::bail!("{} exists; use --force to overwrite", output.display());
             }
-            let (choice, origin, _) = project_sheet(&board)?;
+            let format = format_of(&board, step.as_deref());
+            if step.is_some() && !format.is_odb() {
+                anyhow::bail!(
+                    "--step is for ODB++ jobs; {} is a KiCad board",
+                    board.display()
+                );
+            }
+            let caps = kdraft_source::Capabilities::of(&format);
+            let (choice, origin, _) = project_sheet(&board, caps)?;
             let reg = kdraft_engine::Registry::new();
             // The schematic BOM, so `doc new` and `export` number the BOM
             // from the same source.
-            let bom = if no_kicad_cli {
+            let bom = if no_kicad_cli || !caps.schematic_bom {
                 None
             } else {
                 match find_kicad_cli(kicad_cli.as_deref()) {
@@ -444,8 +537,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             };
             // The user's document defaults (paper, sheet, palette, ...).
             let user = settings_cmd::get();
-            let mut s = kdraft_engine::Session::new_for_board_with(
+            let mut s = kdraft_engine::Session::new_for_source(
                 &board,
+                &format,
                 Some(&output),
                 bom,
                 &user.documents(),
@@ -519,7 +613,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
                         Box::new(kdraft_render::render3d::fake_board_render),
                     )) as std::sync::Arc<dyn kdraft_source::CommandRunner>,
                 ))
-            } else if no_kicad_cli {
+            } else if no_kicad_cli || doc_is_odb(&file) {
+                // ODB++ jobs are drawn from the job; kicad-cli has nothing
+                // to plot.
                 None
             } else {
                 match find_kicad_cli(kicad_cli.as_deref()) {

@@ -324,7 +324,9 @@ pub fn net_group_findings(s: &Session) -> Vec<Finding> {
             code: "net-group-class",
             page: 0,
             item: None,
-            message: if has_project {
+            message: if !s.capabilities().project {
+                format!("net group \"{g}\" refers to net class \"{c}\"; ODB++ jobs carry no net classes")
+            } else if has_project {
                 format!("net group \"{g}\" refers to net class \"{c}\", which the project does not define")
             } else {
                 format!("net group \"{g}\" refers to net class \"{c}\", but there is no project file to read classes from")

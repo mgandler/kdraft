@@ -364,6 +364,7 @@ impl App {
                     self.app_act(crate::actions::AppAct::ReloadBoard);
                 }
             });
+            self.board_source_rows(ui);
             let has_bom = self.s.doc().pages.iter().any(|p| {
                 p.items
                     .iter()
@@ -374,10 +375,18 @@ impl App {
                     Self::label_row(ui, "BOM");
                     let src = if self.s.schematic_bom().is_some() {
                         "from the schematic"
+                    } else if !self.s.capabilities().schematic_bom {
+                        "from the job's parts"
                     } else {
                         "from the PCB"
                     };
-                    ui.label(egui::RichText::new(src).font(text::small()));
+                    let r = ui.label(egui::RichText::new(src).font(text::small()));
+                    if !self.s.capabilities().schematic_bom {
+                        r.on_hover_text(
+                            "An ODB++ job has no schematic: the BOM lists its components \
+                             with their part data",
+                        );
+                    }
                     if w::button(ui, None, "Renumber", false, true)
                         .on_hover_text("Number the BOM items 1, 2, ... in table order")
                         .clicked()
@@ -388,6 +397,53 @@ impl App {
             }
             self.callout_numbering_rows(ui);
             self.document_palette_row(ui);
+        }
+    }
+
+    /// Source kind, and for ODB++ jobs step, units, version and the
+    /// program that wrote it.
+    fn board_source_rows(&mut self, ui: &mut egui::Ui) {
+        let Some(b) = self.s.board() else {
+            return;
+        };
+        let rows: Vec<(&str, String)> = match &b.origin {
+            Some(o) if o.kind == "odb" => {
+                let mut v = vec![("Source", "ODB++ job".to_string())];
+                if let Some(s) = &o.step {
+                    v.push(("Step", s.clone()));
+                }
+                if let Some(u) = &o.units {
+                    let u = if u.eq_ignore_ascii_case("inch") {
+                        "inch (shown in mm)".to_string()
+                    } else {
+                        u.clone()
+                    };
+                    v.push(("Job units", u));
+                }
+                if let Some(x) = &o.version {
+                    v.push(("Version", format!("ODB++ {x}")));
+                }
+                if let Some(x) = &o.source {
+                    v.push(("Written by", x.clone()));
+                }
+                v
+            }
+            _ => vec![(
+                "Source",
+                match &b.generator_version {
+                    Some(g) => format!("KiCad board ({g})"),
+                    None => "KiCad board".to_string(),
+                },
+            )],
+        };
+        for (k, v) in rows {
+            ui.horizontal(|ui| {
+                Self::label_row(ui, k);
+                ui.label(
+                    egui::RichText::new(w::elide(ui, &v, text::small(), 150.0)).font(text::small()),
+                )
+                .on_hover_text(v);
+            });
         }
     }
 
@@ -830,7 +886,17 @@ impl App {
                     );
                 }
             });
-            if v.kind != ViewKind::Drill {
+            if v.kind != ViewKind::Drill && !self.s.capabilities().kicad_cli {
+                ui.horizontal(|ui| {
+                    Self::label_row(ui, "Render");
+                    ui.label(
+                        egui::RichText::new(crate::strings::PLOT_ODB_SHORT)
+                            .font(text::small())
+                            .color(self.tokens().text_secondary),
+                    )
+                    .on_hover_text(crate::strings::PLOT_ODB);
+                });
+            } else if v.kind != ViewKind::Drill {
                 ui.horizontal(|ui| {
                     Self::label_row(ui, "Render");
                     let cur = match v.render.as_ref().map(|r| r.as_str()) {

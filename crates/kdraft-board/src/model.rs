@@ -45,10 +45,60 @@ pub struct Board {
     pub copper_graphics: Vec<crate::copper::CopperGraphic>,
     /// Net names in file order, without the unnamed net `""`.
     pub nets: Vec<String>,
+    /// Holes that belong to no pad or via (ODB++ drill layers).
+    pub drills: Vec<DrillHit>,
+    /// Where the board came from, when not a `.kicad_pcb`.
+    pub origin: Option<Origin>,
+    /// Drawn content per layer, for sources that describe layers as
+    /// artwork (ODB++ features). A copper layer listed here is the whole
+    /// copper of that layer ([`Board::copper`] returns it).
+    pub art: Vec<LayerArt>,
     pub outline: Outline,
     pub hash: BoardHash,
     /// Things kdraft read but could not interpret; never fatal.
     pub warnings: Vec<String>,
+}
+
+/// A hole read from a drill layer (ODB++), not owned by a pad or via.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DrillHit {
+    pub position: Point,
+    pub shape: DrillShape,
+    /// Slot rotation, degrees.
+    pub rotation: f64,
+    pub plated: bool,
+    pub via: bool,
+    /// Copper layers spanned (top, bottom); `None` through the board.
+    pub span: Option<(String, String)>,
+    /// Tool number of the job.
+    pub tool: Option<i64>,
+    /// Net of the hole, when the source says.
+    pub net: Option<String>,
+}
+
+/// The artwork of one layer: filled shapes with their nets, final (any
+/// negative features already applied).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LayerArt {
+    pub layer: String,
+    pub items: Vec<crate::copper::CopperItem>,
+}
+
+/// The source of a board that is not a KiCad file.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Origin {
+    /// `odb`.
+    pub kind: String,
+    /// The step read (ODB++).
+    pub step: Option<String>,
+    /// Units the job is written in, `mm` or `inch`.
+    pub units: Option<String>,
+    /// Format version, e.g. `8.1`.
+    pub version: Option<String>,
+    /// Program that wrote the job.
+    pub source: Option<String>,
+    /// kdraft layer name to source layer name.
+    pub layer_map: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -56,7 +106,8 @@ pub struct Layer {
     pub ordinal: i64,
     /// Canonical name, e.g. `F.SilkS`.
     pub name: String,
-    /// `signal`, `power`, `mixed`, `jumper` or `user`.
+    /// `signal`, `power`, `mixed`, `jumper` or `user`; ODB++ jobs also
+    /// `mask`, `paste`, `silk`, `document` and `rout`.
     pub kind: String,
     /// User-visible name, e.g. `F.Silkscreen`.
     pub user_name: Option<String>,
@@ -98,6 +149,25 @@ impl Stackup {
     /// Sum of all layer thicknesses.
     pub fn total_thickness(&self) -> f64 {
         self.layers.iter().filter_map(|l| l.thickness).sum()
+    }
+
+    /// The sum of all thicknesses when every copper and dielectric layer
+    /// has one (mask and silk may be missing), else `None`.
+    pub fn known_thickness(&self) -> Option<f64> {
+        self.layers
+            .iter()
+            .all(|l| l.thickness.is_some() || !StackupLayer::structural(&l.kind))
+            .then(|| self.total_thickness())
+            .filter(|t| *t > 0.0)
+    }
+}
+
+impl StackupLayer {
+    /// Copper and dielectric (core, prepreg) layers: the ones a board's
+    /// thickness depends on.
+    pub fn structural(kind: &str) -> bool {
+        let k = kind.to_ascii_lowercase();
+        k == "copper" || k == "core" || k == "prepreg" || k.contains("dielectric")
     }
 }
 
@@ -401,6 +471,8 @@ pub struct Drill {
     pub shape: DrillShape,
     /// Hole offset from the pad centre, in the pad's frame.
     pub offset: Point,
+    /// Tool number of the job (ODB++), `None` for KiCad.
+    pub tool: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]

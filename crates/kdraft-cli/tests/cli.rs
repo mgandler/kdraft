@@ -666,3 +666,232 @@ fn inspect_nets() {
     assert_eq!(vcc["vias"], 1);
     assert!(vcc["pads"].as_u64().unwrap() >= 3);
 }
+
+fn odb() -> std::path::PathBuf {
+    fixture("odb/minimal")
+}
+
+#[test]
+fn inspect_odb_job() {
+    let (code, out, err) = run(&["inspect".as_ref(), odb().as_os_str()]);
+    assert_eq!(code, 0, "{err}");
+    for needle in [
+        "format:      ODB++ 8.1 (Directory), units MM",
+        "step:        PCB (board) repeated by PANEL",
+        "size:        40.00 x 30.00 mm",
+        "components:  4 (top 3, bottom 1); not populated 1; 3 packages",
+        "holes:       7 on 3 drill layers; 4 tool sizes",
+        "GND                          BOARD POWER_GROUND  NEGATIVE",
+    ] {
+        assert!(out.contains(needle), "missing {needle:?} in\n{out}");
+    }
+    let (code, out, _) = run(&[
+        "inspect".as_ref(),
+        "--json".as_ref(),
+        "--step".as_ref(),
+        "panel".as_ref(),
+        odb().as_os_str(),
+    ]);
+    assert_eq!(code, 0);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["board_step"], "panel");
+    assert_eq!(v["steps"].as_array().unwrap().len(), 2);
+    let (code, _, err) = run(&[
+        "inspect".as_ref(),
+        "--step".as_ref(),
+        "NOPE".as_ref(),
+        odb().as_os_str(),
+    ]);
+    assert_ne!(code, 0);
+    assert!(err.contains("no step NOPE"), "{err}");
+}
+
+/// Every board subcommand on an ODB++ job, and a document made from one.
+#[test]
+fn odb_job_through_every_subcommand() {
+    let job = odb();
+    let (code, out, err) = run(&["drill-table".as_ref(), job.as_os_str()]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("tool"), "{out}");
+    assert!(out.contains("F.Cu - In1.Cu"), "{out}");
+    assert!(out.lines().last().unwrap().contains(" 7"), "{out}");
+    let (code, out, _) = run(&["drill-table".as_ref(), "--json".as_ref(), job.as_os_str()]);
+    assert_eq!(code, 0);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert!(v
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["tools"] == serde_json::json!([3])));
+    let (code, out, _) = run(&["diff".as_ref(), job.as_os_str(), job.as_os_str()]);
+    assert_eq!(code, 0, "{out}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let doc = dir.path().join("m.kdraft");
+    let (code, out, err) = run(&[
+        "doc".as_ref(),
+        "new".as_ref(),
+        job.as_os_str(),
+        "-o".as_ref(),
+        doc.as_os_str(),
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let text = std::fs::read_to_string(&doc).unwrap();
+    assert!(text.contains("(odb \""), "{text}");
+    assert!(text.contains("(step \"PCB\")"), "{text}");
+    assert!(!text.contains("(board \""), "{text}");
+    assert!(doc_pages(&doc) >= 4);
+    let (code, out, _) = run(&["check".as_ref(), doc.as_os_str()]);
+    assert_eq!(code, 0, "{out}");
+    let pdf = dir.path().join("m.pdf");
+    let (code, out, err) = run(&[
+        "export".as_ref(),
+        doc.as_os_str(),
+        "-o".as_ref(),
+        pdf.as_os_str(),
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        !out.contains("kicad-cli"),
+        "no kicad-cli notes for a job: {out}"
+    );
+    assert!(pdf_page_count(&std::fs::read(&pdf).unwrap()) >= 4);
+    let svg_out = dir.path().join("m.svg");
+    let (code, _, err) = run(&[
+        "export".as_ref(),
+        doc.as_os_str(),
+        "-o".as_ref(),
+        svg_out.as_os_str(),
+        "--format".as_ref(),
+        "svg".as_ref(),
+    ]);
+    assert_eq!(code, 0, "{err}");
+    let p1 = std::fs::read_to_string(dir.path().join("m-p1.svg")).unwrap();
+    assert!(!p1.contains("NATIVE PREVIEW"));
+    let (code, _, err) = run(&["doc".as_ref(), "validate".as_ref(), doc.as_os_str()]);
+    assert_eq!(code, 0, "{err}");
+
+    // A chosen step, a missing step, and --step on a KiCad board.
+    let p = dir.path().join("p.kdraft");
+    let (code, _, err) = run(&[
+        "doc".as_ref(),
+        "new".as_ref(),
+        job.as_os_str(),
+        "--step".as_ref(),
+        "panel".as_ref(),
+        "-o".as_ref(),
+        p.as_os_str(),
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert!(std::fs::read_to_string(&p)
+        .unwrap()
+        .contains("(step \"PANEL\")"));
+    let (code, _, err) = run(&[
+        "doc".as_ref(),
+        "new".as_ref(),
+        job.as_os_str(),
+        "--step".as_ref(),
+        "nope".as_ref(),
+        "-o".as_ref(),
+        dir.path().join("q.kdraft").as_os_str(),
+    ]);
+    assert_ne!(code, 0);
+    assert!(err.contains("no step nope"), "{err}");
+    let (code, _, err) = run(&[
+        "doc".as_ref(),
+        "new".as_ref(),
+        k9().as_os_str(),
+        "--step".as_ref(),
+        "pcb".as_ref(),
+        "-o".as_ref(),
+        dir.path().join("k.kdraft").as_os_str(),
+    ]);
+    assert_ne!(code, 0);
+    assert!(err.contains("--step is for ODB++ jobs"), "{err}");
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap().flatten() {
+        let d = to.join(e.file_name());
+        if e.path().is_dir() {
+            copy_tree(&e.path(), &d);
+        } else {
+            std::fs::copy(e.path(), d).unwrap();
+        }
+    }
+}
+
+/// The rest of the subcommands on a job: `inspect --nets`, `cmd run`
+/// (net groups and copper layer pages), PNG export, `sexpr-check` of the
+/// job's document, and a job without an obvious board step.
+#[test]
+fn odb_job_nets_commands_png_and_step_choice() {
+    let job = odb();
+    let (code, out, err) = run(&["inspect".as_ref(), "--nets".as_ref(), job.as_os_str()]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("GND") && out.contains("VCC"), "{out}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let doc = dir.path().join("m.kdraft");
+    let (code, _, err) = run(&[
+        "doc".as_ref(),
+        "new".as_ref(),
+        job.as_os_str(),
+        "-o".as_ref(),
+        doc.as_os_str(),
+    ]);
+    assert_eq!(code, 0, "{err}");
+    let (code, out, err) = run(&[
+        "cmd",
+        "run",
+        doc.to_str().unwrap(),
+        "--do",
+        "netgroup.add",
+        "--args",
+        r##"{"name":"Ground","nets":["GND"],"color":"#2E7D32"}"##,
+        "--do",
+        "view.pages_per_layer",
+        "--args",
+        r#"{"reference":"new","set":"copper"}"#,
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let text = std::fs::read_to_string(&doc).unwrap();
+    assert!(text.contains("Ground") && text.contains("In1.Cu"), "{text}");
+    let (code, out, err) = run(&["sexpr-check".as_ref(), doc.as_os_str()]);
+    assert_eq!(code, 0, "{out}{err}");
+    let png = dir.path().join("m.png");
+    let (code, _, err) = run(&[
+        "export".as_ref(),
+        doc.as_os_str(),
+        "-o".as_ref(),
+        png.as_os_str(),
+        "--format".as_ref(),
+        "png".as_ref(),
+        "--dpi".as_ref(),
+        "40".as_ref(),
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert!(dir.path().join("m-p1.png").exists() || png.exists());
+
+    // Two candidate board steps: doc new asks for --step and names them.
+    let two = dir.path().join("two");
+    copy_tree(&job, &two);
+    copy_tree(&two.join("steps/pcb"), &two.join("steps/pcb2"));
+    std::fs::remove_dir_all(two.join("steps/panel")).unwrap();
+    let m = std::fs::read_to_string(two.join("matrix/matrix")).unwrap();
+    std::fs::write(
+        two.join("matrix/matrix"),
+        m.replace("COL=2\nNAME=PANEL", "COL=2\nNAME=PCB2"),
+    )
+    .unwrap();
+    let (code, _, err) = run(&[
+        "doc".as_ref(),
+        "new".as_ref(),
+        two.as_os_str(),
+        "-o".as_ref(),
+        dir.path().join("t.kdraft").as_os_str(),
+    ]);
+    assert_ne!(code, 0);
+    assert!(err.contains("PCB2") && err.contains("--step"), "{err}");
+}

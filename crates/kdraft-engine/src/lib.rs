@@ -42,4 +42,6 @@ mod tests_links;
 #[cfg(test)]
 mod tests_nets;
 #[cfg(test)]
+mod tests_odb;
+#[cfg(test)]
 mod tests_palette;

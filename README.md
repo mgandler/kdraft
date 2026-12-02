@@ -58,6 +58,7 @@ footprints) with KiCad 10.0.8 on Windows; expect rough edges.
 | Run by a person | Windows with KiCad 10.0.8: the editor, plotted views (they match the board to 0.0000 mm at the pads), schematic BOM, 3D renders |
 | Builds and passes its tests, editor window not tried | Linux |
 | Not tried | macOS; KiCad 9.0.x (`kicad-cli`); board files written by KiCad 9 are parsed and tested |
+| ODB++ jobs | Read and drawn here from two public samples (Valor/PADS, Xpedition rigid-flex) and one KiCad export, compared with the KiCad board; not yet opened by a person in the editor |
 | Units | millimetres only |
 
 Not done yet: angular dimensions, ellipses, dragging table column widths,
@@ -94,6 +95,12 @@ by a person; `docs/PLAN.md` holds the architecture and the roadmap.
   Layer views colour them: over the layer's own colour, with the rest in
   grey, or all groups at once, with a net legend on the page; vector
   output in PDF and SVG.
+- **ODB++ jobs.** Instead of a `.kicad_pcb`, a drawing set can be made
+  from an ODB++ job (folder, `.tgz`, `.tar`, `.zip`; File > Open,
+  File > Open ODB++ job folder): outline, holes and drill table,
+  components and BOM (also the job's own BOM files), layer stack, every
+  layer's artwork with polarity, and net groups by the job's nets. A
+  job with several possible board steps asks which one to draw.
 - **Placement links.** A view can follow another view's position, scale,
   rotation and colours across pages. "Layer pages" creates one page per
   copper layer, all at the same place.
@@ -196,11 +203,11 @@ cargo run --release -p kdraft-cli -- export demo.kdraft -o demo.pdf
 ## Command line
 
 ```
-kdraft inspect <board.kicad_pcb> [--json]
-kdraft drill-table <board.kicad_pcb> [--json]
-kdraft diff <old.kicad_pcb> <new.kicad_pcb> [--json]   # exit 1 if changed
+kdraft inspect <board> [--json] [--step S] [--nets]
+kdraft drill-table <board> [--json] [--step S]
+kdraft diff <old> <new> [--json] [--step S]            # exit 1 if changed
 kdraft sexpr-check <file>                              # byte-exact round trip
-kdraft doc new <board.kicad_pcb> -o out.kdraft [--force]
+kdraft doc new <board> -o out.kdraft [--force] [--step S]
 kdraft doc validate <file.kdraft>
 kdraft export <file.kdraft> -o out.pdf [--format pdf|svg|png] [--dpi N]
               [--kicad-cli PATH | --no-kicad-cli] [--sheet-from-kicad-cli]
@@ -213,6 +220,12 @@ kdraft settings palettes list
 kdraft settings palettes import-kicad <theme.json> [--name N] [--no-adapt]
 kdraft kicad list                                      # installs found, the one in use
 ```
+
+`<board>` is a `.kicad_pcb` or an ODB++ job: a folder, `.tgz`, `.tar` or
+`.zip` (`--step` picks the step when the job has no obvious board step).
+Documents made from a job are drawn from the job itself; kicad-cli plots,
+3D views and the schematic BOM need a KiCad board and are not offered for
+jobs. See `docs/ODB.md`.
 
 Settings are shared by the editor and the command line and stored in
 `%APPDATA%\kdraft\settings.json`; `--settings FILE` or `KDRAFT_SETTINGS`
@@ -268,6 +281,7 @@ The application icon is drawn by `scripts/make-icons.py`.
 | --- | --- |
 | `kdraft-sexpr` | Lossless S-expression reader and writer for KiCad files |
 | `kdraft-board` | Board model: outline, footprints, holes, drill table, stackup, BOM |
+| `kdraft-odb` | Reading ODB++ jobs (folders, `.tgz`, `.tar`, `.zip`; `.Z` members) |
 | `kdraft-source` | Finding and running `kicad-cli`, cache, settings, KiCad colour themes |
 | `kdraft-plot` | Reading KiCad's SVG plots and fitting them to board coordinates |
 | `kdraft-sheet` | Drawing sheets (`.kicad_wks`) and project settings (`.kicad_pro`) |
@@ -324,6 +338,8 @@ Linked as Cargo dependencies, not copied. The direct ones:
 | [clap](https://github.com/clap-rs/clap) 4 | Command-line parsing | MIT OR Apache-2.0 |
 | [serde, serde_json](https://github.com/serde-rs/serde) 1 | Settings, command arguments | MIT OR Apache-2.0 |
 | [blake3](https://github.com/BLAKE3-team/BLAKE3) 1 | Cache keys, board fingerprints | CC0-1.0 OR Apache-2.0 |
+| [flate2](https://github.com/rust-lang/flate2-rs) 1 (Rust backend, miniz_oxide) | Reading `.tgz`, `.zip` and `.gz` ODB++ jobs | MIT OR Apache-2.0 |
+| [i_overlay](https://github.com/iShape-Rust/iOverlay) 9 | Polygon booleans and outline offsets for ODB++ symbols, negative features and layers | MIT OR Apache-2.0 |
 | [uuid](https://github.com/uuid-rs/uuid), [thiserror](https://github.com/dtolnay/thiserror), [anyhow](https://github.com/dtolnay/anyhow) | Identifiers, error types | MIT OR Apache-2.0 |
 | [proptest](https://github.com/proptest-rs/proptest), [tempfile](https://github.com/Stebalien/tempfile), egui_kittest | Tests only | MIT OR Apache-2.0 |
 

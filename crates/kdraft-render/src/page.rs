@@ -37,6 +37,8 @@ pub struct PlotContent {
 
 /// Placeholder text of a 3D view without kicad-cli.
 pub const NO_KICAD_3D: &str = "3D view needs kicad-cli";
+/// Placeholder text of a 3D view of a board that is not a KiCad file.
+pub const NO_3D_SOURCE: &str = "3D views need a KiCad board (not available for ODB++ jobs)";
 /// Placeholder text of a 3D view waiting for its picture.
 pub const PENDING_3D: &str = "Rendering 3D view...";
 
@@ -327,6 +329,7 @@ fn render_3d_view(
     doc: &Document,
     plot_for: &dyn Fn(&View) -> Option<PlotContent>,
     _fonts: &Fonts,
+    kicad_board: bool,
 ) -> (Vec<Item>, Vec<String>) {
     // The board box at the view's scale (no frame margin): the outline
     // box of a picture to scale lands exactly on it.
@@ -367,8 +370,13 @@ fn render_3d_view(
                 }
                 Some(_) => PENDING_3D.to_string(),
                 None => {
-                    warnings.push(format!("view {}: {NO_KICAD_3D}", v.id));
-                    NO_KICAD_3D.to_string()
+                    let m = if kicad_board {
+                        NO_KICAD_3D
+                    } else {
+                        NO_3D_SOURCE
+                    };
+                    warnings.push(format!("view {}: {m}", v.id));
+                    m.to_string()
                 }
             };
             out.push(text(
@@ -449,6 +457,19 @@ fn native_content(kind: &ViewKind) -> Content {
     }
 }
 
+/// A layer's artwork (sources that describe layers as artwork) in the
+/// layer's colour; nothing for other boards.
+fn art_layer(board: &Board, v: &View, doc: &Document, name: &str, map: &ViewMap) -> Vec<Item> {
+    match board.art(name) {
+        Some(items) if !items.is_empty() => {
+            let (c, o) = v.layer_color(&doc.styles, name);
+            let col = crate::graphic::color(c, 1.0).faded(o);
+            crate::netcopper::draw(items, &map.board_to_sheet, &|_| Some(col))
+        }
+        _ => Vec::new(),
+    }
+}
+
 fn render_view(
     v: &View,
     board: &Board,
@@ -461,7 +482,8 @@ fn render_view(
     let mut warnings = Vec::new();
     let map = ViewMap::new(v, bbox);
     if v.kind == ViewKind::Render3d {
-        return render_3d_view(v, bbox, doc, plot_for, fonts);
+        let source = board.origin.is_none();
+        return render_3d_view(v, bbox, doc, plot_for, fonts, source);
     }
     let side = match v.side {
         ViewSide::Front => Side::Front,
@@ -540,7 +562,12 @@ fn render_view(
         }
         None if v.shows_copper() && native_content(&v.kind) == Content::LAYER => {
             // Real copper from the board file, layer by layer in list
-            // order, in the layer's colour or by net; then the outline.
+            // order, in the layer's colour or by net; other layers the
+            // source draws as artwork (ODB++) in their colour; then the
+            // outline.
+            for name in v.layers.iter().filter(|l| !l.ends_with(".Cu")) {
+                content.extend(art_layer(board, v, doc, name, &map));
+            }
             for name in v.layers.iter().filter(|l| l.ends_with(".Cu")) {
                 let (c, o) = v.layer_color(&doc.styles, name);
                 let layer_color = crate::graphic::color(c, 1.0);
@@ -577,7 +604,19 @@ fn render_view(
         }
         None => {
             let pal = native::Palette::for_view(v, &doc.styles);
-            content = native::render_with(board, &map, side, native_content(&v.kind), fonts, &pal)
+            // Layers the source draws as artwork (ODB++ jobs) under the
+            // native content.
+            for name in &v.layers {
+                content.extend(art_layer(board, v, doc, name, &map));
+            }
+            content.extend(native::render_with(
+                board,
+                &map,
+                side,
+                native_content(&v.kind),
+                fonts,
+                &pal,
+            ))
         }
     }
     // Plotted content (fab texts, courtyards) and outside designators may
@@ -602,10 +641,12 @@ fn render_view(
         items: content,
     })];
     let thin = Stroke::solid(0.1, Color::gray(150));
-    if v.frame || fell_back {
+    if v.frame || (fell_back && board.origin.is_none()) {
         out.push(Item::stroked(Path::rect(&map.frame), thin));
     }
-    if fell_back {
+    // Boards that are not KiCad files are always drawn from their own
+    // data: no note.
+    if fell_back && board.origin.is_none() {
         out.push(Item::Text(TextRun {
             text: NATIVE_NOTE.to_string(),
             // Above the frame, clear of the view content.

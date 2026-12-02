@@ -17,8 +17,17 @@ pub enum HoleKind {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum HoleSource {
-    Pad { footprint: usize, pad: usize },
-    Via { via: usize },
+    Pad {
+        footprint: usize,
+        pad: usize,
+    },
+    Via {
+        via: usize,
+    },
+    /// [`Board::drills`] entry.
+    Drill {
+        index: usize,
+    },
 }
 
 /// A drilled hole. `index` is the hole's position in [`holes`] order: pads
@@ -35,6 +44,11 @@ pub struct Hole {
     pub plated: bool,
     pub kind: HoleKind,
     pub source: HoleSource,
+    /// Copper layers a blind or buried hole spans; `None` through the
+    /// board.
+    pub span: Option<(String, String)>,
+    /// Tool number of the source (ODB++ jobs).
+    pub tool: Option<i64>,
 }
 
 /// One drill tool the way KiCad's drill files group holes (hypothesis from
@@ -102,13 +116,28 @@ pub fn holes(board: &Board) -> Vec<Hole> {
                     footprint: fi,
                     pad: pi,
                 },
+                span: None,
+                tool: drill.tool,
             });
         }
     }
+    let stack = board.copper_layers();
     for (vi, via) in board.vias.iter().enumerate() {
         if via.drill <= 0.0 {
             continue;
         }
+        // A via whose layers are not the outer copper is blind or buried.
+        let ends: Vec<usize> = via
+            .layers
+            .iter()
+            .filter_map(|l| stack.iter().position(|s| s == l))
+            .collect();
+        let span = match (ends.iter().min(), ends.iter().max()) {
+            (Some(&a), Some(&b)) if stack.len() > 1 && (a > 0 || b + 1 < stack.len()) => {
+                Some((stack[a].clone(), stack[b].clone()))
+            }
+            _ => None,
+        };
         out.push(Hole {
             index: out.len(),
             position: via.position,
@@ -119,6 +148,24 @@ pub fn holes(board: &Board) -> Vec<Hole> {
             plated: true,
             kind: HoleKind::Via,
             source: HoleSource::Via { via: vi },
+            span,
+            tool: None,
+        });
+    }
+    for (di, d) in board.drills.iter().enumerate() {
+        if d.shape.tool_diameter() <= 0.0 {
+            continue;
+        }
+        out.push(Hole {
+            index: out.len(),
+            position: d.position,
+            shape: d.shape,
+            rotation: d.rotation,
+            plated: d.plated,
+            kind: if d.via { HoleKind::Via } else { HoleKind::Pad },
+            source: HoleSource::Drill { index: di },
+            span: d.span.clone(),
+            tool: d.tool,
         });
     }
     out
@@ -132,6 +179,10 @@ pub struct DrillRow {
     pub plated: bool,
     pub kind: HoleKind,
     pub count: usize,
+    /// Span of blind and buried holes (`None`: through).
+    pub span: Option<(String, String)>,
+    /// Tool numbers of the source, when it has them.
+    pub tools: Vec<i64>,
 }
 
 /// Sizes are grouped at 1 nm resolution.
@@ -139,8 +190,10 @@ fn nm(v: f64) -> i64 {
     (v * 1e6).round() as i64
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct RowKey {
+    /// Through holes first, then each span.
+    span: Option<(String, String)>,
     non_plated: bool,
     primary: i64,
     oval: bool,
@@ -152,6 +205,7 @@ fn key(h: &Hole) -> (RowKey, DrillShape) {
     match h.shape {
         DrillShape::Round { diameter } => (
             RowKey {
+                span: h.span.clone(),
                 non_plated: !h.plated,
                 primary: nm(diameter),
                 oval: false,
@@ -168,6 +222,7 @@ fn key(h: &Hole) -> (RowKey, DrillShape) {
             };
             (
                 RowKey {
+                    span: h.span.clone(),
                     non_plated: !h.plated,
                     primary: nm(a),
                     oval: true,
@@ -190,15 +245,20 @@ pub fn drill_table(holes: &[Hole]) -> Vec<DrillRow> {
     let mut groups: BTreeMap<RowKey, DrillRow> = BTreeMap::new();
     for h in holes {
         let (k, shape) = key(h);
-        groups
-            .entry(k)
-            .or_insert(DrillRow {
-                shape,
-                plated: h.plated,
-                kind: h.kind,
-                count: 0,
-            })
-            .count += 1;
+        let row = groups.entry(k).or_insert(DrillRow {
+            shape,
+            plated: h.plated,
+            kind: h.kind,
+            count: 0,
+            span: h.span.clone(),
+            tools: Vec::new(),
+        });
+        row.count += 1;
+        if let Some(t) = h.tool {
+            if !row.tools.contains(&t) {
+                row.tools.push(t);
+            }
+        }
     }
     groups.into_values().collect()
 }

@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 kdraft-board.workspace = true
+kdraft-odb.workspace = true
 kdraft-sexpr.workspace = true
 kdraft-doc.workspace = true
 serde_json.workspace = true

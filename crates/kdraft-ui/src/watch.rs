@@ -1,7 +1,8 @@
 //! Board file change detection by polling size and modification time
 //! (no extra dependency, behaves the same on every platform). A change is
 //! reported once the stamp has been stable for one poll, so a file that
-//! is still being written is not read half-way.
+//! is still being written is not read half-way. An ODB++ job folder is
+//! stamped by its files: their number, total size and newest time.
 
 use std::path::Path;
 use std::time::SystemTime;
@@ -17,10 +18,40 @@ pub struct Stamp {
 
 pub fn stamp(path: &Path) -> Option<Stamp> {
     let m = std::fs::metadata(path).ok()?;
+    if m.is_dir() {
+        return Some(dir_stamp(path));
+    }
     Some(Stamp {
         len: m.len(),
         modified: m.modified().ok(),
     })
+}
+
+/// Files below `dir`: count plus total size as `len`, newest time.
+fn dir_stamp(dir: &Path) -> Stamp {
+    let mut st = Stamp {
+        len: 0,
+        modified: None,
+    };
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let Ok(m) = e.metadata() else { continue };
+            if m.is_dir() {
+                stack.push(e.path());
+            } else {
+                st.len = st.len.wrapping_add(m.len()).wrapping_add(1);
+                let t = m.modified().ok();
+                if t > st.modified {
+                    st.modified = t;
+                }
+            }
+        }
+    }
+    st
 }
 
 /// Debounced change detector for one file.
@@ -85,6 +116,20 @@ mod tests {
         // Deleted, then stays deleted.
         assert!(!w.observe(None));
         assert!(w.observe(None));
+    }
+
+    #[test]
+    fn job_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("steps/pcb")).unwrap();
+        std::fs::write(dir.path().join("steps/pcb/profile"), "a").unwrap();
+        let mut w = Watch::new(stamp(dir.path()));
+        std::fs::write(dir.path().join("steps/pcb/profile"), "abc").unwrap();
+        assert!(!w.observe(stamp(dir.path())));
+        assert!(w.observe(stamp(dir.path())));
+        std::fs::write(dir.path().join("steps/pcb/stephdr"), "").unwrap();
+        assert!(!w.observe(stamp(dir.path())));
+        assert!(w.observe(stamp(dir.path())));
     }
 
     #[test]

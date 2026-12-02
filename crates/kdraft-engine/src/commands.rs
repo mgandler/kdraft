@@ -1193,6 +1193,12 @@ struct AddViewArgs {
 fn item_add_view(s: &mut Session, a: AddViewArgs) -> R<Outcome> {
     let pi = page_arg(s, a.page.as_deref())?;
     let kind = ViewKind::parse(&a.kind);
+    if kind == ViewKind::Render3d && !s.capabilities().kicad_cli {
+        return Err(EngineError::invalid(format!(
+            "3D views are {}",
+            kdraft_source::unavailable_reason(&s.board_state().format).unwrap_or("not available")
+        )));
+    }
     let side = parse_side(a.side.as_deref().unwrap_or("front"))?;
     let area = s.drawing_area(pi);
     let bb = s.board_box();
@@ -1526,6 +1532,13 @@ struct RenderArgs {
 fn item_set_render(s: &mut Session, a: RenderArgs) -> R<Outcome> {
     let m = match a.mode.as_str() {
         "default" => None,
+        "plot" if !s.capabilities().kicad_cli => {
+            return Err(EngineError::invalid(format!(
+                "plot mode is {}",
+                kdraft_source::unavailable_reason(&s.board_state().format)
+                    .unwrap_or("not available")
+            )))
+        }
         "plot" | "native" => Some(RenderMode::parse(&a.mode)),
         o => {
             return Err(EngineError::invalid(format!(

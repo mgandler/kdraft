@@ -104,6 +104,9 @@ pub(crate) fn read_board(tree: &Tree, hash: BoardHash) -> R<Board> {
         tracks,
         zones,
         copper_graphics,
+        drills: Vec::new(),
+        origin: None,
+        art: Vec::new(),
         outline: Outline::build(edges, DEFAULT_CHAIN_TOLERANCE),
         hash,
         warnings,
@@ -782,7 +785,11 @@ fn read_drill(d: Node<'_>) -> R<Option<Drill>> {
             height: *h,
         },
     };
-    Ok(Some(Drill { shape, offset }))
+    Ok(Some(Drill {
+        shape,
+        offset,
+        tool: None,
+    }))
 }
 
 fn read_via(v: Node<'_>, nets: &HashMap<i64, String>, warnings: &mut Vec<String>) -> R<Via> {

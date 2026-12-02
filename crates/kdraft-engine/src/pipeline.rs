@@ -677,7 +677,7 @@ impl RenderInputs {
                 plots: None,
                 fonts: s.fonts_arc(),
                 renders: Arc::clone(&s.renders),
-                kicad: kicad.is_some() || s.kicad_available,
+                kicad: (kicad.is_some() || s.kicad_available) && s.capabilities().kicad_cli,
             },
             notes,
         ))
@@ -790,7 +790,10 @@ pub struct Exported {
 /// writes PDF, one SVG per page, or one PNG per page.
 pub fn export(s: &mut Session, o: &ExportOptions) -> R<Exported> {
     let (mut inputs, mut notes) = RenderInputs::from_session(s, o.kicad.as_ref().map(|k| &k.cli))?;
-    if let Some(k) = &o.kicad {
+    // kicad-cli works on KiCad boards only; other sources are drawn from
+    // their own data without notes about it.
+    let caps = s.capabilities();
+    if let Some(k) = o.kicad.as_ref().filter(|_| caps.kicad_cli) {
         let bp = s
             .board_state()
             .path
@@ -817,7 +820,7 @@ pub fn export(s: &mut Session, o: &ExportOptions) -> R<Exported> {
                 |i| matches!(i, kdraft_doc::Item::Table(t) if t.kind == kdraft_doc::TableKind::Bom),
             )
         });
-        if has_bom && s.schematic_bom().is_none() {
+        if has_bom && s.schematic_bom().is_none() && caps.schematic_bom {
             let b = fetch_bom(&bp, k, &o.cache, &mut notes);
             s.set_bom(b.clone());
             inputs.ctx.bom = b;

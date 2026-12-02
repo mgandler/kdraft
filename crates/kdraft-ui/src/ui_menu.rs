@@ -29,6 +29,10 @@ impl App {
             },
         );
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, enabled, &e.title));
+        let r = match self.unavailable(e) {
+            Some(why) => r.on_hover_text(why),
+            None => r,
+        };
         if enabled && r.hovered() {
             ui.painter()
                 .rect_filled(rect, CornerRadius::same(4), t.hover);

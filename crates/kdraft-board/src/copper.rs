@@ -640,6 +640,14 @@ pub fn pad_shapes(pad: &Pad) -> Vec<CopperShape> {
 }
 
 impl Board {
+    /// The artwork of `layer`, when the source describes it as such.
+    pub fn art(&self, layer: &str) -> Option<&[CopperItem]> {
+        self.art
+            .iter()
+            .find(|a| a.layer == layer)
+            .map(|a| a.items.as_slice())
+    }
+
     /// Copper layer names of the board, top to bottom.
     pub fn copper_layers(&self) -> Vec<String> {
         stack_order(
@@ -654,6 +662,9 @@ impl Board {
     /// All copper on `layer`: zones first, then graphics, tracks, pads and
     /// vias (the order KiCad plots them in does not matter for a union).
     pub fn copper(&self, layer: &str) -> Vec<CopperItem> {
+        if let Some(a) = self.art(layer) {
+            return a.to_vec();
+        }
         let stack = self.copper_layers();
         let idx = |l: &str| stack.iter().position(|s| s == l);
         let Some(li) = idx(layer) else {

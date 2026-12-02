@@ -1,0 +1,5 @@
+UNITS=MM
+$0 r150
+L 8 9 12 9 0 P 0
+L 8 11 12 11 0 P 0
+T 9 12 standard P 0 1 1 0.5 'R1' 0

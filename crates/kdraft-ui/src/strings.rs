@@ -17,6 +17,14 @@ pub const START_TITLE: &str = "Fabrication and assembly drawings for KiCad";
 pub const START_SUB: &str = "Open a drawing set, or start a new one from a board.";
 pub const OPEN_DOTS: &str = "Open…";
 pub const NEW_FROM_BOARD: &str = "New from board…";
+pub const OPEN_ODB_FOLDER: &str = "ODB++ folder…";
+pub const NO_3D_ODB: &str =
+    "3D views need a KiCad board: kicad-cli renders them, and an ODB++ job has none";
+pub const PLOT_ODB_SHORT: &str = "From the job's features";
+pub const PLOT_ODB: &str = "Drawn from the job's features (plotting needs a KiCad board)";
+pub const STEP_TITLE: &str = "Choose the board step";
+pub const STEP_TEXT: &str = "This ODB++ job has several steps that could be the board. \
+Choose the one to draw; the document remembers it.";
 pub const RECENT: &str = "Recent";
 pub const NO_RECENT: &str = "No recent files.";
 pub const OPENING: &str = "Opening…";

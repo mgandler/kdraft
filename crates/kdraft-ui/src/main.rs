@@ -41,6 +41,8 @@ struct Args {
     gallery: Option<PathBuf>,
     settings: Option<PathBuf>,
     bench: Option<usize>,
+    /// Frames of zooming and panning the current page (frame times).
+    bench_panzoom: Option<usize>,
     /// Recorded kicad-cli outputs to answer from (screenshots, tests).
     fake_kicad: Option<PathBuf>,
 }
@@ -61,6 +63,7 @@ fn parse_args() -> anyhow::Result<Args> {
         match s.as_str() {
             "--screenshot" => a.screenshot = Some(PathBuf::from(val()?)),
             "--bench" => a.bench = Some(val()?.to_string_lossy().parse()?),
+            "--bench-panzoom" => a.bench_panzoom = Some(val()?.to_string_lossy().parse()?),
             "--fake-kicad" => a.fake_kicad = Some(PathBuf::from(val()?)),
             "--settings" => a.settings = Some(PathBuf::from(val()?)),
             "--gallery" => a.gallery = Some(PathBuf::from(val()?)),
@@ -107,12 +110,19 @@ fn screenshot(a: &Args, out: &std::path::Path) -> anyhow::Result<()> {
         app.open_at_start(p.clone());
     }
     let mut sh = kdraft_ui::shot::Shooter::new(ctx, egui::vec2(a.size.0, a.size.1), a.ppp);
+    if a.bench_panzoom.is_some() {
+        // As on a desktop GPU: the canvas caps textures at 4096 pixels.
+        sh.max_texture_side = Some(8192);
+    }
     sh.settle(&mut app, Duration::from_secs(60));
     if let Some(script) = &a.script {
         let text = std::fs::read_to_string(script)?;
         let base = out.parent().unwrap_or(std::path::Path::new("."));
         let steps = kdraft_ui::shot::parse_script(&text, base).map_err(anyhow::Error::msg)?;
         kdraft_ui::shot::run_script(&mut app, &mut sh, &steps).map_err(anyhow::Error::msg)?;
+    }
+    if let Some(n) = a.bench_panzoom {
+        bench_panzoom(&mut app, &mut sh, n);
     }
     if let Some(n) = a.bench {
         // Frame time: egui run plus tessellation, pointer sweeping the
@@ -191,6 +201,80 @@ fn screenshot(a: &Args, out: &std::path::Path) -> anyhow::Result<()> {
         sh.last_frame.as_secs_f64() * 1000.0
     );
     Ok(())
+}
+
+/// Zooming and panning the current page as a user would (wheel steps
+/// towards the canvas centre and out again, middle-button drags), with
+/// 16 ms between frames so that rasters finished by the workers arrive
+/// in between, as they do in the editor. Prints frame times (egui run
+/// plus tessellation; texture uploads to a GPU are not included) and
+/// how many textures arrived.
+fn bench_panzoom(app: &mut App, sh: &mut kdraft_ui::shot::Shooter, n: usize) {
+    let c = egui::pos2(sh.size.x * 0.55, sh.size.y * 0.5);
+    sh.move_to(app, c);
+    let mut times = Vec::with_capacity(n);
+    let mut slow = 0;
+    let wall = std::time::Instant::now();
+    let renders0 = app.render_count();
+    for k in 0..n {
+        let before = app.render_count();
+        let phase = (k / 40) % 4;
+        let events = match phase {
+            // Zoom in, then out, in wheel steps.
+            0 => vec![egui::Event::Zoom(1.08)],
+            2 => vec![egui::Event::Zoom(1.0 / 1.08)],
+            _ => Vec::new(),
+        };
+        if phase == 1 || phase == 3 {
+            // Pan with the middle button held.
+            let d = if phase == 1 { 6.0 } else { -6.0 };
+            let p = c + egui::vec2(d * ((k % 40) as f32), (k % 40) as f32 * 2.0);
+            let mut ev = Vec::new();
+            if k % 40 == 0 {
+                ev.push(egui::Event::PointerButton {
+                    pos: c,
+                    button: egui::PointerButton::Middle,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            ev.push(egui::Event::PointerMoved(p));
+            if k % 40 == 39 {
+                ev.push(egui::Event::PointerButton {
+                    pos: p,
+                    button: egui::PointerButton::Middle,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            sh.frame(app, ev);
+        } else {
+            sh.frame(app, events);
+        }
+        let ms = sh.last_frame.as_secs_f64() * 1000.0;
+        let arrived = app.render_count() - before;
+        if ms > 30.0 {
+            slow += 1;
+            eprintln!(
+                "  frame {k}: {ms:.1} ms, {arrived} rasters arrived (software texture copy {:.1} ms more)",
+                sh.last_upload.as_secs_f64() * 1000.0
+            );
+        }
+        times.push(ms);
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    let renders = app.render_count() - renders0;
+    times.sort_by(f64::total_cmp);
+    let mean = times.iter().sum::<f64>() / times.len().max(1) as f64;
+    eprintln!(
+        "pan/zoom frames {}: mean {:.2} ms, median {:.2} ms, p95 {:.2} ms, max {:.2} ms, over 30 ms: {slow}; {renders} rasters arrived in {:.1} s",
+        times.len(),
+        mean,
+        times[times.len() / 2],
+        times[(times.len() * 95 / 100).min(times.len() - 1)],
+        times.last().copied().unwrap_or(0.0),
+        wall.elapsed().as_secs_f64()
+    );
 }
 
 fn main() -> anyhow::Result<()> {

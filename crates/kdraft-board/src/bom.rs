@@ -144,7 +144,17 @@ pub fn number_lines(lines: &[BomLine], stored: &BTreeMap<String, usize>) -> Vec<
 /// footprint id; `exclude_from_bom` and `board_only` parts left out; DNP
 /// parts in groups of their own, marked.
 pub fn from_board(board: &Board) -> Bom {
-    let mut groups: BTreeMap<(bool, String, String), Vec<String>> = BTreeMap::new();
+    // Boards that come with their part data on the components (ODB++
+    // jobs: PRP records and BOM DATA) give it as extra columns; KiCad
+    // boards leave that to the schematic BOM.
+    let with_fields = board.origin.is_some();
+    let skip = ["Reference", "Value", "Footprint", "Datasheet"];
+    // Lines group by value and footprint (the key item numbers follow);
+    // a field whose parts disagree lists the distinct values.
+    type Key = (bool, String, String);
+    type Group = (Vec<String>, BTreeMap<String, Vec<String>>);
+    let mut groups: BTreeMap<Key, Group> = BTreeMap::new();
+    let mut columns: Vec<String> = Vec::new();
     for f in &board.footprints {
         if f.attributes.exclude_from_bom || f.attributes.board_only {
             continue;
@@ -152,18 +162,46 @@ pub fn from_board(board: &Board) -> Bom {
         let Some(r) = f.reference.clone().filter(|r| !r.is_empty()) else {
             continue;
         };
-        groups
+        let fields: Vec<(String, String)> = if with_fields {
+            f.properties
+                .iter()
+                .filter(|(k, v)| !skip.contains(&k.as_str()) && !v.trim().is_empty())
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        for (k, _) in &fields {
+            if !columns.contains(k) {
+                columns.push(k.clone());
+            }
+        }
+        let g = groups
             .entry((
                 f.attributes.dnp,
                 f.value.clone().unwrap_or_default(),
                 f.lib_id.clone(),
             ))
-            .or_default()
-            .push(r);
+            .or_default();
+        g.0.push(r);
+        for (k, v) in fields {
+            let vals = g.1.entry(k).or_default();
+            if !vals.contains(&v) {
+                vals.push(v);
+            }
+        }
     }
+    // Common part columns first, the rest by name.
+    let first = ["Part", "MPN", "Manufacturer", "Description"];
+    columns.sort_by_key(|c| {
+        (
+            first.iter().position(|f| f == c).unwrap_or(first.len()),
+            c.clone(),
+        )
+    });
     let mut lines: Vec<BomLine> = groups
         .into_iter()
-        .map(|((dnp, value, footprint), mut refs)| {
+        .map(|((dnp, value, footprint), (mut refs, fields))| {
             sort_refs(&mut refs);
             refs.dedup();
             BomLine {
@@ -172,7 +210,7 @@ pub fn from_board(board: &Board) -> Bom {
                 value,
                 footprint,
                 dnp,
-                fields: BTreeMap::new(),
+                fields: fields.into_iter().map(|(k, v)| (k, v.join(", "))).collect(),
             }
         })
         .collect();
@@ -180,7 +218,7 @@ pub fn from_board(board: &Board) -> Bom {
     Bom {
         source: BomSource::Pcb,
         lines,
-        extra_columns: Vec::new(),
+        extra_columns: columns,
     }
 }
 

@@ -311,35 +311,67 @@ pub fn shape_text(shape: &DrillShape) -> String {
 }
 
 pub fn drill_table_text(rows: &[DrillRow]) -> String {
+    // TOOL and SPAN columns only when some row has them (ODB++ jobs,
+    // blind and buried holes).
+    let tools = rows.iter().any(|r| !r.tools.is_empty());
+    let spans = rows.iter().any(|r| r.span.is_some());
     let mut s = String::new();
-    let _ = writeln!(
-        s,
-        "{:<16} {:<6} {:<10} {:<4} {:>6}",
-        "size (mm)", "shape", "plating", "type", "count"
+    let line = |s: &mut String, c: [&str; 7]| {
+        let mut l = String::new();
+        if tools {
+            let _ = write!(l, "{:<6} ", c[0]);
+        }
+        let _ = write!(l, "{:<16} {:<6} {:<10} {:<4} ", c[1], c[2], c[3], c[4]);
+        if spans {
+            let _ = write!(l, "{:<18} ", c[5]);
+        }
+        let _ = write!(l, "{:>6}", c[6]);
+        let _ = writeln!(s, "{}", l.trim_end());
+    };
+    line(
+        &mut s,
+        [
+            "tool",
+            "size (mm)",
+            "shape",
+            "plating",
+            "type",
+            "span",
+            "count",
+        ],
     );
     for r in rows {
-        let _ = writeln!(
-            s,
-            "{:<16} {:<6} {:<10} {:<4} {:>6}",
-            shape_text(&r.shape),
-            match r.shape {
-                DrillShape::Round { .. } => "round",
-                DrillShape::Oval { .. } => "slot",
-            },
-            if r.plated { "PTH" } else { "NPTH" },
-            match r.kind {
-                HoleKind::Via => "via",
-                HoleKind::Pad => "pad",
-            },
-            r.count
+        let t = r
+            .tools
+            .iter()
+            .map(|t| t.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let span = match &r.span {
+            Some((a, b)) => format!("{a} - {b}"),
+            None => "through".to_string(),
+        };
+        line(
+            &mut s,
+            [
+                &t,
+                &shape_text(&r.shape),
+                match r.shape {
+                    DrillShape::Round { .. } => "round",
+                    DrillShape::Oval { .. } => "slot",
+                },
+                if r.plated { "PTH" } else { "NPTH" },
+                match r.kind {
+                    HoleKind::Via => "via",
+                    HoleKind::Pad => "pad",
+                },
+                &span,
+                &r.count.to_string(),
+            ],
         );
     }
     let total: usize = rows.iter().map(|r| r.count).sum();
-    let _ = writeln!(
-        s,
-        "{:<16} {:<6} {:<10} {:<4} {:>6}",
-        "total", "", "", "", total
-    );
+    line(&mut s, ["", "total", "", "", "", "", &total.to_string()]);
     s
 }
 

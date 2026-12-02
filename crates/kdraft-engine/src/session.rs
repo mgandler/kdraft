@@ -61,8 +61,11 @@ struct Gesture {
 /// The board the document refers to.
 #[derive(Debug, Clone, Default)]
 pub struct BoardState {
-    /// Resolved board file path.
+    /// Resolved board file path (file, or ODB++ job folder or archive).
     pub path: Option<PathBuf>,
+    /// What the path is; decides how it is read and what it can provide
+    /// ([`Session::capabilities`]).
+    pub format: kdraft_doc::BoardFormat,
     pub board: Option<Arc<Board>>,
     /// Why the board could not be loaded.
     pub error: Option<String>,
@@ -156,7 +159,10 @@ fn dir_of(path: Option<&Path>) -> PathBuf {
     }
 }
 
-fn load_project(board: &Path) -> Option<(Project, PathBuf)> {
+fn load_project(board: &Path, format: &kdraft_doc::BoardFormat) -> Option<(Project, PathBuf)> {
+    if !kdraft_source::Capabilities::of(format).project {
+        return None;
+    }
     let p = Project::for_board(board)?;
     let proj = Project::load(&p).ok()?;
     Some((proj, p.parent().map(Path::to_path_buf).unwrap_or_default()))
@@ -401,8 +407,29 @@ impl Session {
         defaults: &kdraft_source::settings::DocDefaults,
         palette: Option<kdraft_doc::palette::Palette>,
     ) -> R<Session> {
-        let board = Board::load(board_path)?;
-        let project = load_project(board_path);
+        let format = kdraft_source::detect_format(board_path);
+        Session::new_for_source(board_path, &format, doc_path, bom, defaults, palette)
+    }
+
+    /// [`Session::new_for_board_with`] for a source of a known format (an
+    /// ODB++ job with a chosen step). The document records the format and
+    /// the step actually read.
+    pub fn new_for_source(
+        board_path: &Path,
+        format: &kdraft_doc::BoardFormat,
+        doc_path: Option<&Path>,
+        bom: Option<Arc<kdraft_board::bom::Bom>>,
+        defaults: &kdraft_source::settings::DocDefaults,
+        palette: Option<kdraft_doc::palette::Palette>,
+    ) -> R<Session> {
+        let board = kdraft_source::load_board(board_path, format)?;
+        let format = match format {
+            kdraft_doc::BoardFormat::Odb { .. } => kdraft_doc::BoardFormat::Odb {
+                step: board.origin.as_ref().and_then(|o| o.step.clone()),
+            },
+            f => f.clone(),
+        };
+        let project = load_project(board_path, &format);
         let (mut choice, origin) = kdraft_sheet::select_sheet(
             None,
             None,
@@ -427,6 +454,7 @@ impl Session {
             .unwrap_or_else(|_| kdraft_doc::PageSize::a3_landscape());
         let mut doc =
             Document::new_for_board_sized(&board, &board_ref, &sheet, bom.as_deref(), size);
+        doc.source.format = format.clone();
         doc.sheet = doc_sheet;
         doc.styles.snap_grid = defaults.snap_grid;
         doc.styles.callouts_per_document = defaults.callouts_per_document;
@@ -435,6 +463,7 @@ impl Session {
         let mut s = Session::with_doc(doc, doc_path.map(Path::to_path_buf), fonts);
         s.board = BoardState {
             path: Some(board_path.to_path_buf()),
+            format,
             board: Some(Arc::new(board)),
             error: None,
         };
@@ -466,19 +495,27 @@ impl Session {
     }
 
     fn set_board_path(&mut self, path: Option<PathBuf>) {
+        let format = self.doc.source.format.clone();
         self.board = BoardState {
             path: path.clone(),
+            format: format.clone(),
             ..Default::default()
         };
         self.project = None;
         self.sheets.clear();
         if let Some(p) = path {
-            match Board::load(&p) {
+            match kdraft_source::load_board(&p, &format) {
                 Ok(b) => self.board.board = Some(Arc::new(b)),
                 Err(e) => self.board.error = Some(format!("{}: {e}", p.display())),
             }
-            self.project = load_project(&p);
+            self.project = load_project(&p, &format);
         }
+    }
+
+    /// What the board source can provide (kicad-cli plots, schematic BOM,
+    /// project file).
+    pub fn capabilities(&self) -> kdraft_source::Capabilities {
+        kdraft_source::Capabilities::of(&self.board.format)
     }
 
     fn select_first_page(&mut self) {
@@ -727,7 +764,7 @@ impl Session {
             .path
             .clone()
             .ok_or_else(|| EngineError::invalid("no board path"))?;
-        match Board::load(&path) {
+        match kdraft_source::load_board(&path, &self.board.format) {
             Ok(b) => Ok(self.replace_board(b)),
             Err(e) => {
                 self.board.error = Some(format!("{}: {e}", path.display()));
@@ -747,7 +784,7 @@ impl Session {
         self.board.board = Some(Arc::new(new));
         self.board.error = None;
         if let Some(p) = self.board.path.clone() {
-            self.project = load_project(&p);
+            self.project = load_project(&p, &self.board.format);
         }
         self.sheets.clear();
         diff

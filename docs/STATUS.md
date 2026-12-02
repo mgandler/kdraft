@@ -681,6 +681,76 @@ fixture runner, so plots and the 3D picture are recorded/stand-in data).
   layer pages?"), and the log showed errors "render thumb:<page>: page
   gone" / "render sheet:<page>: page gone" after deleting a page.
 
+## ODB++ board sources (2026-12-02, O2)
+
+- `kdraft-odb::board` builds the board model from a step; the document
+  records `(source (odb "job" (step "S")))`; `kdraft-source` decides
+  format, loading, fingerprint and capabilities (see docs/ODB.md).
+- CLI: `inspect`, `drill-table`, `diff`, `doc new` (with `--step`),
+  `check`, `export` and `doc validate` work on jobs (CLI test over the
+  fixture job). Editor: Open / New from board / drag and drop accept jobs,
+  reload and the change banner work for archives and folders (polling a
+  folder by its files).
+- Measured (debug build): user board B job to board model 0.05 s, `doc
+  new` 0.25 s, 7-page PNG export 0.5 s; sample_design 0.4 s / 0.7 s;
+  rigid-flex 0.7 s / 1.3 s.
+- Compared with user board B's `.kicad_pcb` (ignored test): outline,
+  684 holes, 254 parts (positions, angles, sides, DNP), all pads and the
+  copper of 4 layers agree; the differences are format differences (see
+  docs/ODB.md, "Comparison with KiCad").
+- O3 (in progress): every mapped layer of a job is read as artwork with
+  nets (`Board::art`); layer views draw it in layer colours or by net
+  group, negative features and negative (plane) layers are cut in file
+  order (docs/ODB.md, "Layer artwork and polarity"). User board B, debug
+  build: board model with artwork of 30 layers (45987 items) 0.22 s;
+  display list of a copper layer view 1-3 ms; 11-page PNG export at
+  80 dpi 2.0 s. sample_design: 14 pages 3.9 s.
+- O3 rest (done): net groups over a job's nets in all four colour modes
+  with legends (test on the fixture job); layers of other tools named by
+  kind (`Doc.n`, `Mask.n`, `Silk.n`, `Paste.n`, `Rout.n`) and coloured
+  by palettes like their KiCad kin (tested on both public samples); pad
+  resize factors, `.board_thickness` units and step BOMs (`boms/`,
+  hand-written fixture) decided and read (docs/ODB.md).
+- Editor frame times with jobs, measured headless (`kdraft-gui
+  --screenshot x.png --script page2.json --bench-panzoom 320 doc.kdraft`:
+  40 frames each of wheel zoom in, middle-button pan, zoom out, pan back,
+  16 ms apart, on the F.Cu layer page at 1400 x 900, texture limit 4096 as
+  on a desktop GPU; debug build of kdraft with optimised dependencies, 2
+  cores). Before: the frame in which a finished raster arrived took
+  36-51 ms (conversion of the pixels to egui's image on the editor's
+  thread). Now the render worker makes the image (`jobs::run_raster_image`)
+  and the editor only hands it over:
+
+  | Job | Frames | Mean | p95 | Max | Over 30 ms | Rasters arrived |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | designodb_rigidflex (10 copper layers) | 320 | 2.0-2.3 ms | 3.3-3.7 ms | 8.2-9.2 ms | 0 | 14 in 6.7 s |
+  | user board B (4 copper layers) | 320 | 1.9-2.0 ms | 3.1-3.3 ms | 6.2-9.2 ms | 0 | 14 in 7.0 s |
+  | sample_design (8 copper layers) | 320 | 2.1-2.4 ms | 2.9-4.1 ms | 6.4-33.1 ms | 0 and 1 | 14 in 7.4 s |
+
+  (two runs each; the one 33 ms frame had no raster arriving, most likely
+  the second core busy rasterising). Not measured: the upload of a new
+  texture to a real GPU (at most 4096 x 4096 pixels, 64 MB, once per
+  finished raster) and a release build on Windows. Rasters of jobs take
+  the same path as plotted and native views: one texture per item,
+  rendered on the worker for the zoom bucket (half-octave steps) after the
+  zoom settles, kept until the item or bucket changes, at most 4096
+  pixels a side. Nothing is tiled (neither for plotted views): at high
+  zoom a view's texture is limited to 4096 pixels and gets soft; tiling
+  stays on the list (Next tasks, GUI).
+- O4 (editor, done): File > Open ODB++ job folder... (rfd folder
+  picker) and a start-screen button; the step dialog for jobs with
+  several candidate board steps (choice stored in the document); the
+  inspector's board rows (source, step, units, version, writer); 3D views,
+  plot mode and kicad-cli disabled or replaced by a reason for jobs;
+  `inspect --nets` works on jobs. Verified headless: kittests
+  `tests/odb.rs` (open, default set, inspector, copper page features,
+  dimension snapped to a pad and a hole, change banner, step dialog) and
+  CLI tests over every subcommand. Screenshots of sample_design looked at
+  (outside the repository). Needs the user's Windows: the native folder
+  dialog, the editor with a real job. Known gap: `inspect --nets` counts
+  only pads for jobs (tracks, vias and fills are not told apart in
+  features), so those columns read 0.
+
 ## Net groups and coloured copper (2026-12-02)
 
 Net groups belong to the document: name, colour, description, members by

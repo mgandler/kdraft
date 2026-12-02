@@ -328,3 +328,45 @@ fn raster_single_view_into_its_frame() {
     let inked = alone.pixels().iter().filter(|c| c.red() < 128).count();
     assert!(inked > 1000, "{inked}");
 }
+
+/// Layer views of the ODB++ fixture job: a negative plane with clearances
+/// and a thermal (In1.Cu), and a layer with a negative pad in a surface,
+/// an arc, text and a user symbol (F.Cu).
+#[test]
+fn golden_png_odb_negative_features() {
+    let fonts = Fonts::load().unwrap();
+    let job = kdraft_odb::Job::open(&root().join("fixtures/odb/minimal")).unwrap();
+    let board = kdraft_odb::board::board(&job, "PCB").unwrap();
+    let sheet = kdraft_sheet::default_sheet().unwrap();
+    for layer in ["In1.Cu", "F.Cu"] {
+        let mut doc = Document::new_for_board(&board, "minimal", &sheet);
+        doc.pages.truncate(1);
+        for it in &mut doc.pages[0].items {
+            if let kdraft_doc::Item::View(v) = it {
+                v.kind = kdraft_doc::ViewKind::Layer;
+                v.layers = vec![layer.to_string(), "Edge.Cuts".to_string()];
+            }
+        }
+        let ctx = SheetContext::default();
+        let (list, warnings) = render_document(
+            &doc,
+            &board,
+            &ctx,
+            &|_, _| PageSheet {
+                wks: &sheet,
+                svg: None,
+            },
+            &|_| None,
+            &fonts,
+        );
+        assert!(
+            warnings.iter().all(|w| !w.contains("NATIVE")),
+            "{warnings:?}"
+        );
+        let pix = kdraft_render::raster::page_pixmap(&list.pages[0], 3.0, &fonts).unwrap();
+        golden_png(
+            &format!("odb-minimal-{}.png", layer.replace('.', "-")),
+            &pix,
+        );
+    }
+}

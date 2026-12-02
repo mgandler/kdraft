@@ -11,6 +11,8 @@ pub enum SourceError {
     },
     #[error(transparent)]
     Board(#[from] kdraft_board::BoardError),
+    #[error(transparent)]
+    Odb(#[from] kdraft_odb::OdbError),
     #[error("cannot start {program}: {source}")]
     Spawn {
         program: PathBuf,

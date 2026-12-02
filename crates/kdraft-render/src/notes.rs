@@ -28,8 +28,7 @@ pub fn board_vars(board: &Board) -> Vec<(&'static str, String)> {
     let thickness = board
         .stackup
         .as_ref()
-        .map(|s| s.total_thickness())
-        .filter(|t| *t > 0.0)
+        .and_then(|s| s.known_thickness())
         .or(board.thickness);
     let finish = board
         .stackup

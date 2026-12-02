@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/kdraft-sexpr",
     "crates/kdraft-board",
+    "crates/kdraft-odb",
     "crates/kdraft-source",
     "crates/kdraft-sheet",
     "crates/kdraft-doc",
@@ -24,6 +25,7 @@ license = "GPL-3.0-or-later"
 [workspace.dependencies]
 kdraft-sexpr = { path = "crates/kdraft-sexpr" }
 kdraft-board = { path = "crates/kdraft-board" }
+kdraft-odb = { path = "crates/kdraft-odb" }
 kdraft-source = { path = "crates/kdraft-source" }
 kdraft-doc = { path = "crates/kdraft-doc" }
 kdraft-sheet = { path = "crates/kdraft-sheet" }
@@ -39,6 +41,8 @@ serde_json = "1"
 clap = { version = "4", features = ["derive"] }
 anyhow = "1"
 proptest = "1"
+flate2 = "1"
+i_overlay = "9"
 tempfile = "3"
 roxmltree = "0.21"
 krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }

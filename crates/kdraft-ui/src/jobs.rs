@@ -134,6 +134,9 @@ pub struct RasterOut {
     pub key: Key,
     pub bucket: i32,
     pub rgba: Vec<u8>,
+    /// The pixels as egui's image, made on the worker by
+    /// [`run_raster_image`] (the editor's thread only uploads it).
+    pub image: Option<eframe::egui::ColorImage>,
     pub size: [usize; 2],
     /// Sheet region the image covers.
     pub region: BBox,
@@ -153,12 +156,27 @@ fn grow(b: BBox, d: f64) -> BBox {
     }
 }
 
+/// [`run_raster`] with the pixels converted to egui's image on the
+/// calling (worker) thread: the conversion of a 4096 pixel raster takes
+/// tens of milliseconds and must not land in a frame.
+pub fn run_raster_image(j: RasterJob) -> RasterOut {
+    let mut out = run_raster(j);
+    if out.size[0] > 0 && out.size[1] > 0 && out.error.is_none() {
+        out.image = Some(eframe::egui::ColorImage::from_rgba_premultiplied(
+            out.size, &out.rgba,
+        ));
+        out.rgba = Vec::new();
+    }
+    out
+}
+
 pub fn run_raster(j: RasterJob) -> RasterOut {
     let fonts = Arc::clone(&j.inputs.fonts);
     let mut out = RasterOut {
         key: j.key,
         bucket: j.bucket,
         rgba: Vec::new(),
+        image: None,
         size: [0, 0],
         region: BBox::from_point(Point::ORIGIN),
         at: None,
@@ -261,6 +279,8 @@ pub enum IoJob {
         /// The user's document defaults and default palette.
         defaults: Box<kdraft_source::settings::DocDefaults>,
         palette: Option<kdraft_doc::palette::Palette>,
+        /// The ODB++ step the user chose (`None`: the obvious one).
+        step: Option<String>,
     },
     Save {
         path: PathBuf,
@@ -272,7 +292,7 @@ pub enum IoJob {
         path: PathBuf,
         format: pipeline::Format,
     },
-    LoadBoard(PathBuf),
+    LoadBoard(PathBuf, kdraft_doc::BoardFormat),
     WriteSettings {
         path: PathBuf,
         text: String,
@@ -287,12 +307,30 @@ pub enum IoJob {
 
 pub enum IoOut {
     Opened(Result<Box<Session>, String>),
+    /// An ODB++ job without an obvious board step: the candidates.
+    ChooseStep(PathBuf, Vec<String>),
     Saved(Result<(PathBuf, u64), String>),
     Exported(Result<(PathBuf, Vec<String>), String>),
     Board(PathBuf, Result<Box<Board>, String>),
     SettingsWritten(Result<(), String>),
     CacheSize(PathBuf, u64),
     CacheCleared(Result<PathBuf, String>),
+}
+
+/// Where a new document for a board source is saved: next to it with the
+/// extension `.kdraft` (`job.tgz` and `job.tar.gz` give `job.kdraft`, a
+/// job folder `folder.kdraft` beside it).
+pub fn doc_path_for(board: &std::path::Path) -> PathBuf {
+    let name = board
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let lower = name.to_ascii_lowercase();
+    let stem = [".tar.gz", ".tgz", ".tar", ".zip", ".kicad_pcb"]
+        .iter()
+        .find_map(|e| lower.ends_with(e).then(|| &name[..name.len() - e.len()]))
+        .unwrap_or(&name);
+    board.with_file_name(format!("{stem}.kdraft"))
 }
 
 pub fn run_io(j: IoJob) -> IoOut {
@@ -307,8 +345,14 @@ pub fn run_io(j: IoJob) -> IoOut {
             kicad,
             defaults,
             palette,
+            step,
         } => {
-            let doc = board.with_extension("kdraft");
+            let doc = doc_path_for(&board);
+            let format = match kdraft_source::detect_format(&board) {
+                kdraft_doc::BoardFormat::Odb { .. } => kdraft_doc::BoardFormat::Odb { step },
+                f => f,
+            };
+            let kicad = kicad.filter(|_| kdraft_source::Capabilities::of(&format).schematic_bom);
             let bom = kicad.and_then(|cli| {
                 let k = pipeline::Kicad {
                     cli,
@@ -317,11 +361,13 @@ pub fn run_io(j: IoJob) -> IoOut {
                 let mut notes = Vec::new();
                 pipeline::fetch_bom(&board, &k, &pipeline::cache_dir(Some(&doc)), &mut notes)
             });
-            IoOut::Opened(
-                Session::new_for_board_with(&board, Some(&doc), bom, &defaults, palette)
-                    .map(Box::new)
-                    .map_err(|e| format!("{}: {e}", board.display())),
-            )
+            match Session::new_for_source(&board, &format, Some(&doc), bom, &defaults, palette) {
+                Ok(s) => IoOut::Opened(Ok(Box::new(s))),
+                Err(e) => match e.step_candidates() {
+                    Some(v) => IoOut::ChooseStep(board, v.to_vec()),
+                    None => IoOut::Opened(Err(format!("{}: {e}", board.display()))),
+                },
+            }
         }
         IoJob::Save { path, text, rev } => IoOut::Saved(
             std::fs::write(&path, text)
@@ -346,8 +392,8 @@ pub fn run_io(j: IoJob) -> IoOut {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(p),
             Err(e) => Err(format!("{}: {e}", p.display())),
         }),
-        IoJob::LoadBoard(p) => {
-            let r = Board::load(&p)
+        IoJob::LoadBoard(p, format) => {
+            let r = kdraft_source::load_board(&p, &format)
                 .map(Box::new)
                 .map_err(|e| format!("{}: {e}", p.display()));
             IoOut::Board(p, r)
@@ -568,6 +614,46 @@ mod tests {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../fixtures/kicad9-minimal.kicad_pcb");
         Session::new_for_board(&p, None).unwrap()
+    }
+
+    #[test]
+    fn opening_a_job_makes_a_document_and_reloads_it() {
+        use std::path::Path;
+        assert_eq!(
+            doc_path_for(Path::new("/x/job.tar.gz")),
+            Path::new("/x/job.kdraft")
+        );
+        assert_eq!(
+            doc_path_for(Path::new("/x/Job.TGZ")),
+            Path::new("/x/Job.kdraft")
+        );
+        assert_eq!(
+            doc_path_for(Path::new("/x/b.kicad_pcb")),
+            Path::new("/x/b.kdraft")
+        );
+        assert_eq!(
+            doc_path_for(Path::new("/x/folder")),
+            Path::new("/x/folder.kdraft")
+        );
+        let job =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/odb/minimal");
+        let out = run_io(IoJob::NewForBoard {
+            board: job.clone(),
+            kicad: None,
+            defaults: Box::default(),
+            palette: None,
+            step: None,
+        });
+        let IoOut::Opened(Ok(s)) = out else {
+            panic!("job did not open")
+        };
+        assert!(s.doc().source.format.is_odb());
+        assert_eq!(s.board().unwrap().footprints.len(), 4);
+        let f = s.board_state().format.clone();
+        let IoOut::Board(_, Ok(b)) = run_io(IoJob::LoadBoard(job, f)) else {
+            panic!("job did not reload")
+        };
+        assert_eq!(b.hash, s.board().unwrap().hash);
     }
 
     #[test]

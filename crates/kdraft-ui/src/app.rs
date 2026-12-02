@@ -203,6 +203,8 @@ pub struct App {
     /// Screen position of the canvas origin (top-left), points.
     pub canvas_origin: Point,
     boxes_cache: Mutex<Option<(BoxKey, RankedBoxes)>>,
+    /// Rasters turned into textures so far (frame-time measurements).
+    rasters_applied: usize,
     dim_cache: Mutex<DimCache>,
     live_cache: Mutex<LiveCache>,
     /// Largest texture side of the renderer (from egui's input).
@@ -248,6 +250,9 @@ pub struct App {
     pub palette: Option<Palette>,
     pub show_shortcuts: bool,
     pub show_about: bool,
+    /// An ODB++ job with several candidate board steps: the job, the
+    /// candidates and the one ticked in the step dialog.
+    pub step_choice: Option<(PathBuf, Vec<String>, usize)>,
     pub dock: Option<Dock>,
     pub toasts: Vec<Toast>,
     /// Inline rename in progress, and whether it starts this frame.
@@ -405,7 +410,7 @@ impl App {
             banner: None,
             prompt: None,
             busy_open: false,
-            render: Worker::new("kdraft-render", 1, jobs::run_raster, Arc::clone(&w)),
+            render: Worker::new("kdraft-render", 1, jobs::run_raster_image, Arc::clone(&w)),
             io: Worker::new("kdraft-io", 1, jobs::run_io, Arc::clone(&w)),
             cli,
             checker: Worker::new(
@@ -457,6 +462,7 @@ impl App {
             move_ctx: None,
             canvas_origin: Point::ORIGIN,
             boxes_cache: Mutex::new(None),
+            rasters_applied: 0,
             dim_cache: Mutex::new((None, HashMap::new())),
             dim_drag: None,
             max_texture_side: 2048.0,
@@ -483,6 +489,7 @@ impl App {
             palette: None,
             show_shortcuts: false,
             show_about: false,
+            step_choice: None,
             dock: None,
             toasts: Vec::new(),
             renaming: None,
@@ -656,7 +663,10 @@ impl App {
                 self.save_settings();
             }
             UiAction::ReloadBoard => match self.s.board_state().path.clone() {
-                Some(p) => self.io.submit("board", IoJob::LoadBoard(p)),
+                Some(p) => {
+                    let f = self.s.board_state().format.clone();
+                    self.io.submit("board", IoJob::LoadBoard(p, f))
+                }
                 None => self.error("no board to reload"),
             },
             UiAction::SelectPageOffset(d) => {
@@ -672,9 +682,16 @@ impl App {
     }
 
     fn open(&mut self, p: PathBuf) {
+        self.open_step(p, None);
+    }
+
+    /// Opens a document, or a board source for a new drawing set; `step`
+    /// is the ODB++ step the user chose in the step dialog.
+    pub fn open_step(&mut self, p: PathBuf, step: Option<String>) {
         let is_board = p
             .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("kicad_pcb"));
+            .is_some_and(|e| e.eq_ignore_ascii_case("kicad_pcb"))
+            || kdraft_source::detect_format(&p).is_odb();
         self.busy_open = true;
         self.info(format!("opening {}", p.display()));
         self.io.submit(
@@ -688,6 +705,7 @@ impl App {
                     },
                     defaults: Box::new(self.user.documents()),
                     palette: self.user.default_palette(),
+                    step,
                 }
             } else {
                 IoJob::Open(p)
@@ -755,6 +773,15 @@ impl App {
                 IoOut::Opened(Err(e)) => {
                     self.busy_open = false;
                     self.error(format!("open: {e}"));
+                }
+                IoOut::ChooseStep(p, steps) => {
+                    self.busy_open = false;
+                    self.info(format!(
+                        "{}: {} candidate board steps, choose one",
+                        p.display(),
+                        steps.len()
+                    ));
+                    self.step_choice = Some((p, steps, 0));
                 }
                 IoOut::Saved(Ok((p, rev))) => {
                     self.notify(format!("Saved {}", p.display()));
@@ -893,7 +920,8 @@ impl App {
             let stamps: Vec<_> = rx.try_iter().collect();
             for (p, st) in stamps {
                 if Some(&p) == self.watch_path.as_ref() && self.watch.observe(st) {
-                    self.io.submit("board", IoJob::LoadBoard(p));
+                    let f = self.s.board_state().format.clone();
+                    self.io.submit("board", IoJob::LoadBoard(p, f));
                 }
             }
         }
@@ -914,6 +942,9 @@ impl App {
         let KicadState::Found(cli) = &self.kicad else {
             return;
         };
+        if !self.s.capabilities().kicad_cli {
+            return;
+        }
         let (Some(board), Some(bp)) = (self.s.board_arc(), self.s.board_state().path.clone())
         else {
             return;
@@ -962,6 +993,9 @@ impl App {
         let KicadState::Found(cli) = &self.kicad else {
             return;
         };
+        if !self.s.capabilities().kicad_cli {
+            return;
+        }
         let (Some(board), Some(bp)) = (self.s.board_arc(), self.s.board_state().path.clone())
         else {
             return;
@@ -988,7 +1022,7 @@ impl App {
     /// Starts pass 1 for every 3D view whose picture is not known or
     /// being made (pictures are kept per board).
     fn request_renders(&mut self) {
-        if !matches!(self.kicad, KicadState::Found(_)) {
+        if !matches!(self.kicad, KicadState::Found(_)) || !self.s.capabilities().kicad_cli {
             return;
         }
         let Some(board) = self.s.board_arc() else {
@@ -1094,7 +1128,7 @@ impl App {
             return;
         }
         let ids = self.live_ids();
-        for (slot, r) in results {
+        for (slot, mut r) in results {
             // A job that was already running when its page or item was
             // deleted renders from the document it started with, so it
             // does not know. Its result is dropped here; otherwise the
@@ -1122,8 +1156,12 @@ impl App {
                 // in the job); dropped instead of panicking in egui.
                 continue;
             }
-            let img = egui::ColorImage::from_rgba_premultiplied(r.size, &r.rgba);
+            let img = match r.image.take() {
+                Some(i) => i,
+                None => egui::ColorImage::from_rgba_premultiplied(r.size, &r.rgba),
+            };
             let handle = ctx.load_texture(&slot, img, egui::TextureOptions::LINEAR);
+            self.rasters_applied += 1;
             self.textures.insert(
                 slot,
                 Tex {
@@ -1135,6 +1173,11 @@ impl App {
                 },
             );
         }
+    }
+
+    /// Rasters that became textures since the editor started.
+    pub fn render_count(&self) -> usize {
+        self.rasters_applied
     }
 
     /// Asks the render worker for a texture if the cached one is stale.
@@ -1349,6 +1392,9 @@ impl App {
                     kdraft_source::CliSource::Flag => "",
                 });
                 format!("kicad-cli {}{src}{p}", c.version)
+            }
+            KicadState::Missing(_) if !self.s.capabilities().kicad_cli => {
+                "ODB++ job: drawn from the job".to_string()
             }
             KicadState::Missing(_) => "kicad-cli: not found (native preview)".to_string(),
         }

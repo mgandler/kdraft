@@ -1,0 +1,20 @@
+[package]
+name = "kdraft-odb"
+description = "Reader for ODB++ jobs (directories and archives)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+kdraft-board.workspace = true
+thiserror.workspace = true
+blake3.workspace = true
+serde.workspace = true
+flate2.workspace = true
+i_overlay.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true

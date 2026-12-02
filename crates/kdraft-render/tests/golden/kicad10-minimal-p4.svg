@@ -79,57 +79,63 @@
 <path d="M115.75 107.5C115.75 107.9142 115.4142 108.25 115 108.25C114.5858 108.25 114.25 107.9142 114.25 107.5C114.25 107.0858 114.5858 106.75 115 106.75C115.4142 106.75 115.75 107.0858 115.75 107.5Z" fill="none" stroke="#000000" stroke-width="0.12" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M120.5 107.5C120.5 107.7761 120.2761 108 120 108C119.7239 108 119.5 107.7761 119.5 107.5C119.5 107.2239 119.7239 107 120 107C120.2761 107 120.5 107.2239 120.5 107.5Z" fill="none" stroke="#000000" stroke-width="0.12" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M125.25 107.5C125.25 107.6381 125.1381 107.75 125 107.75C124.8619 107.75 124.75 107.6381 124.75 107.5C124.75 107.3619 124.8619 107.25 125 107.25C125.1381 107.25 125.25 107.3619 125.25 107.5Z" fill="none" stroke="#000000" stroke-width="0.12" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M188.15 151.65L189.85 151.65L189.85 153.35L188.15 153.35Z" fill="none" stroke="#000000" stroke-width="0.1" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M116 107.5C116 108.0523 115.5523 108.5 115 108.5C114.4477 108.5 114 108.0523 114 107.5C114 106.9477 114.4477 106.5 115 106.5C115.5523 106.5 116 106.9477 116 107.5Z" fill="none" stroke="#000000" stroke-width="0.1" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M119.2929 106.7929L120.7071 108.2071M119.2929 108.2071L120.7071 106.7929" fill="none" stroke="#000000" stroke-width="0.1" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M124 107.5L126 107.5M125 106.5L125 108.5" fill="none" stroke="#000000" stroke-width="0.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M188.2929 151.7929L189.7071 153.2071M188.2929 153.2071L189.7071 151.7929" fill="none" stroke="#000000" stroke-width="0.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M114 107.5L116 107.5M115 106.5L115 108.5" fill="none" stroke="#000000" stroke-width="0.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M119.15 106.65L120.85 106.65L120.85 108.35L119.15 108.35Z" fill="none" stroke="#000000" stroke-width="0.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M126 107.5C126 108.0523 125.5523 108.5 125 108.5C124.4477 108.5 124 108.0523 124 107.5C124 106.9477 124.4477 106.5 125 106.5C125.5523 106.5 126 106.9477 126 107.5Z" fill="none" stroke="#000000" stroke-width="0.1" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M205 127.5L205 137.5L175 137.5L175 127.5Z" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M40 82.5L240 82.5L240 182.5L40 182.5Z" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
 <text x="-23.2038" y="2.5" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 140 187)">DRILL DRAWING   SCALE 5:1</text>
-<path d="M268 17L345.2636 17L345.2636 52L268 52Z" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M268 22L345.2636 22" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M268 27L345.2636 27" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M268 32L345.2636 32" fill="none" stroke="#000000" stroke-width="0.15" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M268 37L345.2636 37" fill="none" stroke="#000000" stroke-width="0.15" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M268 42L345.2636 42" fill="none" stroke="#000000" stroke-width="0.15" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M268 47L345.2636 47" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M268 17L370.467 17L370.467 52L268 52Z" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M268 22L370.467 22" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M268 27L370.467 27" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M268 32L370.467 32" fill="none" stroke="#000000" stroke-width="0.15" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M268 37L370.467 37" fill="none" stroke="#000000" stroke-width="0.15" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M268 42L370.467 42" fill="none" stroke="#000000" stroke-width="0.15" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M268 47L370.467 47" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M279.4928 22L279.4928 52" fill="none" stroke="#000000" stroke-width="0.15" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M301.8417 22L301.8417 52" fill="none" stroke="#000000" stroke-width="0.15" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M321.3503 22L321.3503 52" fill="none" stroke="#000000" stroke-width="0.15" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M334.2901 22L334.2901 52" fill="none" stroke="#000000" stroke-width="0.15" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="-11.053" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" font-weight="bold" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 306.6318 19.5)">DRILL TABLE</text>
+<path d="M359.4936 22L359.4936 52" fill="none" stroke="#000000" stroke-width="0.15" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="-11.053" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" font-weight="bold" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 319.2335 19.5)">DRILL TABLE</text>
 <text x="-3.7464" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" font-weight="bold" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 273.7464 24.5)">SYM</text>
 <text x="-8.9004" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" font-weight="bold" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 290.6673 24.5)">SIZE (mm)</text>
 <text x="-7.7543" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" font-weight="bold" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 311.596 24.5)">PLATING</text>
 <text x="-4.4699" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" font-weight="bold" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 327.8202 24.5)">TYPE</text>
-<text x="-3.4867" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" font-weight="bold" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 339.7769 24.5)">QTY</text>
+<text x="-4.8155" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" font-weight="bold" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 346.8918 24.5)">SPAN</text>
+<text x="-3.4867" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" font-weight="bold" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 364.9803 24.5)">QTY</text>
 <path d="M272.1214 29.5L275.3714 29.5M273.7464 27.875L273.7464 31.125" fill="none" stroke="#000000" stroke-width="0.15" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="-1.1479" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" fill-opacity="0" xml:space="preserve" transform="matrix(1 0 0 1 273.7464 29.5)">A</text>
-<text x="-7.4212" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 299.8417 29.5)">0.10</text>
+<text x="-7.4212" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 299.8417 29.5)">0.30</text>
 <text x="-3.3757" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 311.596 29.5)">PTH</text>
 <text x="0" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 323.3503 29.5)">via</text>
-<text x="-2.149" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 343.2636 29.5)">1</text>
+<text x="0" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 336.2901 29.5)">through</text>
+<text x="-2.149" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 368.467 29.5)">1</text>
 <path d="M272.5974 33.351L274.8955 35.649M272.5974 35.649L274.8955 33.351" fill="none" stroke="#000000" stroke-width="0.15" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="-1.1694" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" fill-opacity="0" xml:space="preserve" transform="matrix(1 0 0 1 273.7464 34.5)">B</text>
-<text x="-7.4212" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 299.8417 34.5)">0.20</text>
+<text x="-18.3489" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 299.8417 34.5)">1.20 x 2.20</text>
 <text x="-3.3757" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 311.596 34.5)">PTH</text>
-<text x="0" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 323.3503 34.5)">via</text>
-<text x="-2.149" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 343.2636 34.5)">1</text>
+<text x="0" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 323.3503 34.5)">slot</text>
+<text x="0" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 336.2901 34.5)">through</text>
+<text x="-2.149" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 368.467 34.5)">1</text>
 <path d="M275.3714 39.5C275.3714 40.3975 274.6439 41.125 273.7464 41.125C272.849 41.125 272.1214 40.3975 272.1214 39.5C272.1214 38.6025 272.849 37.875 273.7464 37.875C274.6439 37.875 275.3714 38.6025 275.3714 39.5Z" fill="none" stroke="#000000" stroke-width="0.15" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="-1.1121" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" fill-opacity="0" xml:space="preserve" transform="matrix(1 0 0 1 273.7464 39.5)">C</text>
-<text x="-7.4212" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 299.8417 39.5)">0.30</text>
+<text x="-7.4212" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 299.8417 39.5)">0.10</text>
 <text x="-3.3757" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 311.596 39.5)">PTH</text>
 <text x="0" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 323.3503 39.5)">via</text>
-<text x="-2.149" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 343.2636 39.5)">1</text>
+<text x="0" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 336.2901 39.5)">F.Cu - In1.Cu</text>
+<text x="-2.149" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 368.467 39.5)">1</text>
 <path d="M272.3652 43.1187L275.1277 43.1187L275.1277 45.8813L272.3652 45.8813Z" fill="none" stroke="#000000" stroke-width="0.15" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="-1.2016" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" fill-opacity="0" xml:space="preserve" transform="matrix(1 0 0 1 273.7464 44.5)">D</text>
-<text x="-18.3489" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 299.8417 44.5)">1.20 x 2.20</text>
+<text x="-7.4212" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 299.8417 44.5)">0.20</text>
 <text x="-3.3757" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 311.596 44.5)">PTH</text>
-<text x="0" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 323.3503 44.5)">slot</text>
-<text x="-2.149" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 343.2636 44.5)">1</text>
+<text x="0" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 323.3503 44.5)">via</text>
+<text x="0" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 336.2901 44.5)">F.Cu - In2.Cu</text>
+<text x="-2.149" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 368.467 44.5)">1</text>
 <text x="-11.0924" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" font-weight="bold" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 299.8417 49.5)">TOTAL</text>
-<text x="-2.149" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" font-weight="bold" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 343.2636 49.5)">4</text>
+<text x="-2.149" y="1.25" font-family="IBM Plex Sans, sans-serif" font-size="3.5817" font-weight="bold" fill="#000000" xml:space="preserve" transform="matrix(1 0 0 1 368.467 49.5)">4</text>
 <path d="M268 60L389.0072 60L389.0072 135L268 135Z" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M268 65L389.0072 65" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M268 70L389.0072 70" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>

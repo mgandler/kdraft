@@ -100,8 +100,10 @@ pub fn symbol(i: usize) -> String {
 }
 
 pub fn drill_table(board: &Board) -> TableData {
-    let rows: Vec<Vec<String>> = board
-        .drill_table()
+    let table = board.drill_table();
+    let spans = table.iter().any(|r| r.span.is_some());
+    let tools = table.iter().any(|r| !r.tools.is_empty());
+    let rows: Vec<Vec<String>> = table
         .iter()
         .enumerate()
         .map(|(i, r)| {
@@ -117,38 +119,68 @@ pub fn drill_table(board: &Board) -> TableData {
                 (HoleKind::Pad, true) => "slot",
                 (HoleKind::Pad, false) => "pad",
             };
-            vec![
-                symbol(i),
+            let mut row = vec![symbol(i)];
+            if tools {
+                let mut t = r.tools.clone();
+                t.sort_unstable();
+                row.push(
+                    t.iter()
+                        .map(|n| format!("T{n}"))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                );
+            }
+            row.extend([
                 size,
                 if r.plated { "PTH" } else { "NPTH" }.to_string(),
                 kind.to_string(),
-                r.count.to_string(),
-            ]
+            ]);
+            if spans {
+                row.push(match &r.span {
+                    Some((a, b)) => format!("{a} - {b}"),
+                    None => "through".to_string(),
+                });
+            }
+            row.push(r.count.to_string());
+            row
         })
         .collect();
-    let total: usize = board.drill_table().iter().map(|r| r.count).sum();
+    let total: usize = table.iter().map(|r| r.count).sum();
+    let mut columns = vec![Column {
+        symbols: true,
+        swatch: false,
+        ..col("symbol", "SYM", HAlign::Center)
+    }];
+    if tools {
+        columns.push(col("tool", "TOOL", HAlign::Left));
+    }
+    columns.extend([
+        col("diameter", "SIZE (mm)", HAlign::Right),
+        col("plated", "PLATING", HAlign::Center),
+        col("type", "TYPE", HAlign::Left),
+    ]);
+    if spans {
+        columns.push(col("span", "SPAN", HAlign::Left));
+    }
+    columns.push(col("count", "QTY", HAlign::Right));
+    let mut footer = vec![String::new(); columns.len()];
+    if let Some(f) = footer.get_mut(1) {
+        *f = "TOTAL".to_string();
+    }
+    if let Some(f) = footer.last_mut() {
+        *f = total.to_string();
+    }
     TableData {
         title: "DRILL TABLE".to_string(),
-        columns: vec![
-            Column {
-                symbols: true,
-                swatch: false,
-                ..col("symbol", "SYM", HAlign::Center)
-            },
-            col("diameter", "SIZE (mm)", HAlign::Right),
-            col("plated", "PLATING", HAlign::Center),
-            col("type", "TYPE", HAlign::Left),
-            col("count", "QTY", HAlign::Right),
-        ],
+        columns,
         rows,
-        footer: Some(vec![
-            String::new(),
-            "TOTAL".to_string(),
-            String::new(),
-            String::new(),
-            total.to_string(),
-        ]),
+        footer: Some(footer),
     }
+}
+
+/// Copper and dielectric layers: the ones a thickness must be given for.
+fn structural(kind: &str) -> bool {
+    kdraft_board::StackupLayer::structural(kind)
 }
 
 pub fn stackup_table(board: &Board) -> TableData {
@@ -191,10 +223,23 @@ pub fn stackup_table(board: &Board) -> TableData {
                 },
                 l.kind.clone(),
                 l.material.clone().unwrap_or_default(),
-                l.thickness.map_or(String::new(), |t| fmt_num(t, 3, 4)),
+                l.thickness.map_or_else(
+                    || {
+                        if structural(&l.kind) {
+                            "not specified".to_string()
+                        } else {
+                            String::new()
+                        }
+                    },
+                    |t| fmt_num(t, 3, 4),
+                ),
             ]
         })
         .collect();
+    let total = match st.known_thickness().or(board.thickness) {
+        Some(t) => fmt_num(t, 3, 4),
+        None => "not specified".to_string(),
+    };
     TableData {
         title: "LAYER STACK".to_string(),
         columns,
@@ -207,7 +252,7 @@ pub fn stackup_table(board: &Board) -> TableData {
                 .map(|f| f.trim())
                 .filter(|f| !f.is_empty() && !f.eq_ignore_ascii_case("none"))
                 .map_or(String::new(), |f| format!("finish {f}")),
-            fmt_num(st.total_thickness(), 3, 4),
+            total,
         ]),
     }
 }

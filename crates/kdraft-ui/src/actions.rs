@@ -17,6 +17,7 @@ use crate::tools::ToolKind;
 pub enum AppAct {
     Open,
     OpenBoard,
+    OpenOdbFolder,
     Save,
     SaveAs,
     ExportPdf,
@@ -63,6 +64,16 @@ pub enum AppAct {
 pub enum Run {
     Cmd { name: &'static str, args: Value },
     App(AppAct),
+}
+
+impl Entry {
+    /// The `kind` argument of a command entry (view and table variants).
+    pub fn run_kind(&self) -> Option<&str> {
+        match &self.run {
+            Run::Cmd { args, .. } => args.get("kind").and_then(Value::as_str),
+            Run::App(_) => None,
+        }
+    }
 }
 
 /// A keyboard shortcut.
@@ -170,6 +181,15 @@ const APP: &[AppDef] = {
             File,
             Some(Icon::New),
             Some("Ctrl+N"),
+        ),
+        (
+            A::OpenOdbFolder,
+            "app.open_odb_folder",
+            "Open ODB++ job folder…",
+            "Create a drawing set for an ODB++ job stored as a folder (archives open with Open…)",
+            File,
+            Some(Icon::Open),
+            None,
         ),
         (
             A::Save,
@@ -763,6 +783,7 @@ impl Catalogue {
             Category::File => &[
                 "app.open",
                 "app.open_board",
+                "app.open_odb_folder",
                 "-",
                 "app.save",
                 "app.save_as",

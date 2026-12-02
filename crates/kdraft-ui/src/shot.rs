@@ -305,6 +305,11 @@ pub struct Shooter {
     pub modifiers: Modifiers,
     /// Duration of the last frame's `run_ui` plus tessellation.
     pub last_frame: Duration,
+    /// Time the last frame spent copying new textures into the software
+    /// store (stands in for the upload to a GPU; not in `last_frame`).
+    pub last_upload: Duration,
+    /// Largest texture side reported to egui (`None`: egui's 2048).
+    pub max_texture_side: Option<usize>,
     last_prims: Vec<epaint::ClippedPrimitive>,
 }
 
@@ -319,6 +324,8 @@ impl Shooter {
             pointer: Pos2::ZERO,
             modifiers: Modifiers::NONE,
             last_frame: Duration::ZERO,
+            last_upload: Duration::ZERO,
+            max_texture_side: None,
             last_prims: Vec::new(),
         }
     }
@@ -331,14 +338,17 @@ impl Shooter {
             predicted_dt: 0.1,
             focused: true,
             events,
+            max_texture_side: self.max_texture_side,
             ..raw_input(self.size, self.ppp)
         };
         let t = Instant::now();
         let mut out = self.ctx.run_ui(input, |ui| app.show(ui));
+        let u = Instant::now();
         self.tex.apply(&out.textures_delta);
+        self.last_upload = u.elapsed();
         out.textures_delta.clear();
         self.last_prims = self.ctx.tessellate(out.shapes, out.pixels_per_point);
-        self.last_frame = t.elapsed();
+        self.last_frame = t.elapsed() - self.last_upload;
     }
 
     /// Frames until the background workers are idle (textures arrived)

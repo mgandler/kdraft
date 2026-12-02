@@ -359,7 +359,16 @@ pub(crate) fn to_value(doc: &Document) -> R<Value> {
     let mut o = vec![node("version", vec![Value::int(i64::from(doc.version))])];
 
     let s = &doc.source;
-    let mut src = vec![str_node("board", &s.board)];
+    let mut src = vec![match &s.format {
+        BoardFormat::Kicad => str_node("board", &s.board),
+        BoardFormat::Odb { step } => {
+            let mut v = vec![Value::str(&s.board)];
+            if let Some(st) = step {
+                v.push(str_node("step", st));
+            }
+            node("odb", v)
+        }
+    }];
     push_opt_str(&mut src, "variant", &s.variant);
     push_opt_str(&mut src, "kicad_cli", &s.kicad_cli);
     push_opt_str(&mut src, "board_hash", &s.board_hash);
@@ -1039,11 +1048,20 @@ pub(crate) fn parse(text: &str) -> R<Document> {
                 let mut extra = Vec::new();
                 let s = &mut doc.source;
                 Fields::new(c).each(
-                    &["board", "variant", "kicad_cli", "board_hash"],
+                    &["board", "odb", "variant", "kicad_cli", "board_hash"],
                     |h, f| {
                         match h {
                             "board_hash" => s.board_hash = Some(s1(f)?),
-                            "board" => board = Some(s1(f)?),
+                            "board" if board.is_none() => board = Some(s1(f)?),
+                            "odb" if board.is_none() => {
+                                board = Some(s1(f)?);
+                                s.format = BoardFormat::Odb {
+                                    step: match f.find("step") {
+                                        Some(st) => Some(s1(st)?),
+                                        None => None,
+                                    },
+                                };
+                            }
                             "variant" => s.variant = Some(s1(f)?),
                             "kicad_cli" => s.kicad_cli = Some(s1(f)?),
                             _ => {}
@@ -1058,7 +1076,7 @@ pub(crate) fn parse(text: &str) -> R<Document> {
                     None => {
                         let (line, column) = c.line_col();
                         return Err(DocError::Missing {
-                            what: "(source (board ...))".to_string(),
+                            what: "(source (board ...)) or (source (odb ...))".to_string(),
                             line,
                             column,
                         });

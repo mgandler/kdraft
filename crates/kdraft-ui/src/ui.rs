@@ -112,6 +112,7 @@ impl App {
         self.layer_pages_window(&ctx);
         self.renumber_window(&ctx);
         self.about_window(&ctx);
+        self.step_window(&ctx);
         self.toasts_overlay(&ctx);
         let busy = self.render.busy() + self.io.busy() + self.cli.busy() + self.checker.busy() > 0;
         if busy || !self.zoom_settled() || !self.toasts.is_empty() || self.settings_due.is_some() {
@@ -738,6 +739,9 @@ impl App {
             if w::button(ui, Some(Icon::Board), S::NEW_FROM_BOARD, false, true).clicked() {
                 self.app_act(AppAct::OpenBoard);
             }
+            if w::button(ui, Some(Icon::Open), S::OPEN_ODB_FOLDER, false, true).clicked() {
+                self.app_act(AppAct::OpenOdbFolder);
+            }
             if w::button(ui, Some(Icon::Settings), "Settings…", false, true).clicked() {
                 self.open_prefs(crate::ui_prefs::PrefsSection::General);
             }
@@ -769,7 +773,7 @@ impl App {
             if resp.hovered() {
                 ui.painter().rect_filled(r, CornerRadius::same(4), t.hover);
             }
-            let icon = if p.extension().is_some_and(|e| e == "kicad_pcb") {
+            let icon = if p.extension().is_some_and(|e| e != "kdraft") || p.is_dir() {
                 Icon::Board
             } else {
                 Icon::Page
@@ -850,6 +854,53 @@ impl App {
             self.prompt = None;
         } else {
             self.prompt = Some((kind, text));
+        }
+    }
+
+    /// The step dialog for an ODB++ job with several candidate board steps.
+    fn step_window(&mut self, ctx: &egui::Context) {
+        let Some((path, steps, mut pick)) = self.step_choice.clone() else {
+            return;
+        };
+        let mut done = None;
+        let mut close = false;
+        egui::Window::new(S::STEP_TITLE)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 120.0))
+            .show(ctx, |ui| {
+                ui.label(
+                    egui::RichText::new(
+                        path.file_name()
+                            .map(|f| f.to_string_lossy().into_owned())
+                            .unwrap_or_default(),
+                    )
+                    .strong(),
+                );
+                ui.label(egui::RichText::new(S::STEP_TEXT).color(self.tokens().text_secondary));
+                ui.add_space(6.0);
+                for (i, s) in steps.iter().enumerate() {
+                    if ui.radio(pick == i, s).clicked() {
+                        pick = i;
+                    }
+                }
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if w::button(ui, None, "Open", true, true).clicked() {
+                        done = steps.get(pick).cloned();
+                    }
+                    if w::button(ui, None, "Cancel", false, true).clicked() {
+                        close = true;
+                    }
+                });
+            });
+        if let Some(step) = done {
+            self.step_choice = None;
+            self.open_step(path, Some(step));
+        } else if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.step_choice = None;
+        } else {
+            self.step_choice = Some((path, steps, pick));
         }
     }
 

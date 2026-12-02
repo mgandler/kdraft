@@ -31,6 +31,17 @@ pub enum EngineError {
 }
 
 impl EngineError {
+    /// The candidate steps when an ODB++ job has no obvious board step and
+    /// the user has to choose one.
+    pub fn step_candidates(&self) -> Option<&[String]> {
+        match self {
+            EngineError::Source(kdraft_source::SourceError::Odb(
+                kdraft_source::OdbError::ChooseStep(v),
+            )) => Some(v),
+            _ => None,
+        }
+    }
+
     pub fn io(context: &'static str, path: &std::path::Path, source: std::io::Error) -> Self {
         EngineError::Io {
             context,

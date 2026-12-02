@@ -645,3 +645,34 @@ fn rgba_parse_and_print() {
         "#01020304"
     );
 }
+
+#[test]
+fn odb_source_round_trips_and_kicad_sources_stay_as_they_were() {
+    let text =
+        "(kdraft (version 1) (source (odb \"jobs/board.tgz\" (step \"pcb\")) (board_hash \"ab\")))";
+    let d = Document::parse(text).unwrap();
+    assert_eq!(d.source.board, "jobs/board.tgz");
+    assert_eq!(
+        d.source.format,
+        BoardFormat::Odb {
+            step: Some("pcb".into())
+        }
+    );
+    let out = d.to_text().unwrap();
+    assert!(
+        out.contains("(odb \"jobs/board.tgz\"\n")
+            || out.contains("(odb \"jobs/board.tgz\" (step \"pcb\"))"),
+        "{out}"
+    );
+    assert!(!out.contains("(board "), "{out}");
+    assert_eq!(Document::parse(&out).unwrap(), d);
+    // Without a step.
+    let d = Document::parse("(kdraft (version 1) (source (odb \"job\")))").unwrap();
+    assert_eq!(d.source.format, BoardFormat::Odb { step: None });
+    assert_eq!(Document::parse(&d.to_text().unwrap()).unwrap(), d);
+    // KiCad documents read and write as before.
+    let k = Document::parse("(kdraft (version 1) (source (board \"b.kicad_pcb\")))").unwrap();
+    assert_eq!(k.source.format, BoardFormat::Kicad);
+    assert!(k.to_text().unwrap().contains("(board \"b.kicad_pcb\")"));
+    assert!(Document::parse("(kdraft (version 1) (source (variant \"x\")))").is_err());
+}

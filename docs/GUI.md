@@ -93,6 +93,9 @@ model (marked "NATIVE PREVIEW").
   one selects the page and item and zooms to it) or the message log.
   Warnings and errors also appear as toasts (bottom right, a few seconds).
 - **Start screen** (no document): Open…, New from board…, recent files.
+  Open and New from board take `.kicad_pcb` files and ODB++ jobs
+  (`.tgz`, `.tar`, `.zip`; job folders by drag and drop); a job opens as a
+  new document like a board does.
 
 ## Tools
 
@@ -511,6 +514,15 @@ scales); double click zooms to an item.
 
 ## Files
 
+ODB++ jobs open like boards: File > Open takes `.tgz`, `.tar` and `.zip`
+jobs, File > Open ODB++ job folder... (also on the start screen) a job
+stored as a folder. When a job has several steps that could be the board,
+a dialog lists them; the choice is stored in the document. The
+inspector's Document section shows the source, step, units, ODB++ version
+and writing program; KiCad-only controls (3D views, the Render row of
+views, kicad-cli) are disabled or replaced by a note saying why
+(`docs/ODB.md`, "In the editor").
+
 Open, Save as, Export PDF/PNG/SVG and the drawing sheet use native file
 dialogs through `rfd` 0.18 on their own thread (the UI keeps running):
 the Windows common item dialog (windows-sys, no extra setup) and the XDG
@@ -585,6 +597,9 @@ runs the editor without a window and rasterises egui's meshes in software
 plots in `fixtures/kicad-cli-svg` and a stand-in 3D picture), for
 screenshots of plotted, coloured and 3D views without KiCad.
 `--gallery out.png` draws the icon set; `--bench N` prints frame times;
+`--bench-panzoom N` zooms and pans the page the script left open for N
+frames (16 ms apart, texture limit 4096) and prints frame times and the
+slow frames;
 `--shortcuts-md` prints the table above.
 
 ## What to test by hand on Windows

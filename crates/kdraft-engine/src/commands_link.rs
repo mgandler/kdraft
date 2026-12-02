@@ -329,12 +329,13 @@ pub fn layer_set(board: &kdraft_board::Board, set: &str) -> Vec<String> {
             let n = l.name.as_str();
             match set {
                 "copper" => l.is_copper(),
-                "silkscreen" => n.ends_with(".SilkS"),
+                "silkscreen" => n.ends_with(".SilkS") || l.kind == "silk",
                 "fab" => n.ends_with(".Fab"),
-                "mask" => n.ends_with(".Mask"),
-                "paste" => n.ends_with(".Paste"),
+                "mask" => n.ends_with(".Mask") || l.kind == "mask",
+                "paste" => n.ends_with(".Paste") || l.kind == "paste",
                 "courtyard" => n.ends_with(".CrtYd"),
-                "user" => l.kind == "user" && !n.contains('.'),
+                // ODB++ document layers of other tools are user layers.
+                "user" => (l.kind == "user" && !n.contains('.')) || l.kind == "document",
                 _ => false,
             }
         })
