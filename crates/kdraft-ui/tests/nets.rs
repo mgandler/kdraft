@@ -151,3 +151,147 @@ fn groups_highlight_pick_legend_and_export() {
     assert!(n >= 3, "{g1} appears {n} times");
     assert!(svg.contains("NET GROUPS"));
 }
+
+/// A click at a screen position.
+fn click_at(h: &mut Harness<'static, App>, at: egui::Pos2) {
+    h.hover_at(at);
+    h.run_steps(2);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+    }
+    h.run_steps(3);
+}
+
+/// Overlay mode from the inspector, then the Net groups window: "Pick on
+/// canvas" puts a clicked net into the selected group at once, the search
+/// finds nets by class, and "Tick shown" ticks what the search found.
+#[test]
+fn overlay_pick_from_the_window_and_class_search() {
+    let mut h = harness();
+    h.run_steps(3);
+    let v = h.state().s.doc().pages[0]
+        .views()
+        .next()
+        .unwrap()
+        .id
+        .0
+        .clone();
+    h.state_mut().cmd(
+        "item.set_layers",
+        json!({ "ids": [v], "layers": ["F.Cu", "Edge.Cuts"] }),
+    );
+    h.state_mut()
+        .cmd("item.set_kind", json!({ "ids": [v], "kind": "layer" }));
+    h.state_mut().cmd("select.set", json!({ "ids": [v] }));
+    h.state_mut()
+        .cmd("netgroup.add", json!({ "name": "Supply" }));
+    h.state_mut()
+        .cmd("netgroup.add", json!({ "name": "Ground", "nets": ["GND"] }));
+    h.run_steps(3);
+    let view = |app: &App| match app.s.find_item(&kdraft_doc::Id(v.clone())).unwrap().1 {
+        Item::View(v) => v.clone(),
+        o => panic!("{o:?}"),
+    };
+    let group = |app: &App, name: &str| {
+        app.s
+            .doc()
+            .net_groups()
+            .into_iter()
+            .find(|g| g.name == name)
+            .unwrap()
+    };
+
+    // Inspector: Overlay, with Ground ticked.
+    h.get_by_label("Overlay").click();
+    h.run_steps(3);
+    assert_eq!(view(h.state()).net_colors().mode, NetMode::Overlay);
+    h.get_by(|n| {
+        n.role() == egui::accesskit::Role::CheckBox && n.label().as_deref() == Some("Ground")
+    })
+    .click();
+    h.run_steps(3);
+    assert_eq!(view(h.state()).net_colors().groups, vec!["Ground"]);
+    // The rest colour belongs to highlight and all, not to overlay.
+    assert!(h.query_by_label("Hide").is_none());
+
+    // The window, with the first group (Supply) selected.
+    h.state_mut().net_groups = Some(Default::default());
+    h.run_steps(3);
+    h.get_by_label("Pick on canvas").click();
+    h.run_steps(3);
+    assert_eq!(h.state().tool.kind, kdraft_ui::tools::ToolKind::NetPick);
+    assert!(h.state().net_groups.as_ref().is_some_and(|d| d.pick));
+    // The window has shrunk to the pick bar.
+    assert!(h.query_by_label("Tick shown").is_none());
+    assert!(h.query_by_label("Done").is_some());
+
+    // One plain click on the VCC pad of R1 puts VCC into Supply.
+    let board = h.state().s.board_arc().unwrap();
+    let pad = board.footprint_by_reference("R1").unwrap().pads[0].position;
+    let vv = view(h.state());
+    let map = kdraft_render::view::ViewMap::new(&vv, h.state().s.board_box());
+    let at = screen(h.state(), map.point(pad));
+    let over_window = h
+        .ctx
+        .layer_id_at(at)
+        .is_some_and(|l| l.order == egui::Order::Middle);
+    assert!(!over_window, "the window covers the pad at {at:?}");
+    click_at(&mut h, at);
+    assert_eq!(group(h.state(), "Supply").nets, vec!["VCC"]);
+    assert!(h.state().net_groups.as_ref().unwrap().picked.is_empty());
+    // A second click does not add it twice.
+    click_at(&mut h, at);
+    assert_eq!(group(h.state(), "Supply").nets, vec!["VCC"]);
+
+    // Esc leaves the pick tool and ends picking from the window.
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert_ne!(h.state().tool.kind, kdraft_ui::tools::ToolKind::NetPick);
+    assert!(!h.state().net_groups.as_ref().unwrap().pick);
+    assert!(h.query_by_label("Done").is_none());
+
+    // "Done" in the bar does the same.
+    h.get_by_label("Pick on canvas").click();
+    h.run_steps(3);
+    h.get_by_label("Done").click();
+    h.run_steps(3);
+    assert_ne!(h.state().tool.kind, kdraft_ui::tools::ToolKind::NetPick);
+    assert!(!h.state().net_groups.as_ref().unwrap().pick);
+
+    // Search by class (the fixture has no project: every net is in
+    // Default), narrowed by a name, then "Tick shown".
+    let all = h.state().s.board_arc().unwrap().net_names().len();
+    assert!(all >= 2);
+    h.state_mut().net_groups.as_mut().unwrap().filter = "class:default gnd".to_string();
+    h.run_steps(3);
+    h.get_by_label("Tick shown").click();
+    h.run_steps(3);
+    let picked: Vec<String> = h
+        .state()
+        .net_groups
+        .as_ref()
+        .unwrap()
+        .picked
+        .iter()
+        .cloned()
+        .collect();
+    assert_eq!(picked, vec!["GND"]);
+    h.get_by_label("Untick all").click();
+    h.run_steps(3);
+    h.state_mut().net_groups.as_mut().unwrap().filter = "class:default".to_string();
+    h.run_steps(3);
+    h.get_by_label("Tick shown").click();
+    h.run_steps(3);
+    assert_eq!(h.state().net_groups.as_ref().unwrap().picked.len(), all);
+    h.state_mut().net_groups.as_mut().unwrap().filter = "class:mains".to_string();
+    h.run_steps(3);
+    h.get_by_label("Untick all").click();
+    h.run_steps(3);
+    assert!(h.state().net_groups.as_ref().unwrap().picked.is_empty());
+}

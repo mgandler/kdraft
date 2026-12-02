@@ -333,12 +333,29 @@ searchable list of all nets with class, pad and track counts and the
 group a net is in. Tick nets and "Add n to <group>". The first group in
 the list wins for a net that matches several.
 
+The search field looks for each word in the net names and in the net
+class names; `class:NAME` looks in the classes only (nets without a class
+are in Default), so `class:mains` followed by "Tick shown" and "Add n to
+<group>" fills a group from a class without tying it to the class.
+"Untick all" clears the ticks.
+
+"Pick on canvas" in the window is the quick way to fill a group: the
+window shrinks to a small bar above the canvas, the pick tool is active
+and every click on copper in a view puts that net into the group named
+in the bar at once (the bar can switch to another group). The group's
+copper is outlined while you pick, and takes the group colour if the view
+has net colours on. "Done", Esc or another tool brings the window back.
+
 A view that shows copper has a Nets section in the inspector: Net colours
-Off / Highlight / All, the colour of other copper (or Hide), and the
-groups with a tick for Highlight. Hovering a group (here or in the window)
+Off / Overlay / Highlight / All, and the groups with a tick for Overlay
+and Highlight. Overlay paints the ticked groups in their colours and
+leaves all other copper in the colour of its layer; Highlight paints the
+ticked groups and puts all other copper into one colour (grey by default,
+or Hide); All paints every group. Hovering a group (here or in the window)
 outlines its copper on the canvas. "Pick net" (also a tool) shows the net
 under the pointer in the status bar; click ticks it in the Net groups
-window, Shift+click adds it to the group being edited.
+window, Shift+click adds it to the group being edited (with "Pick on
+canvas" on, a plain click does).
 
 Pages whose views get net colours get a net legend (top left of the
 drawing area); Insert > Net legend adds one by hand. A legend lists the

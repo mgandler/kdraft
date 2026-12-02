@@ -356,6 +356,76 @@ fn export_draws_group_colours_as_vector_paths() {
     );
 }
 
+/// Overlay: the chosen group in its colour, all other copper in the
+/// colour of its layer, not in the grey of highlight mode.
+#[test]
+fn overlay_keeps_the_layer_colour_for_other_copper() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session(dir.path());
+    let r = Registry::new();
+    r.execute(
+        &mut s,
+        "netgroup.add",
+        json!({ "name": "Supply", "nets": ["VCC"], "color": "#D62728" }),
+    )
+    .unwrap();
+    let o = r
+        .execute(
+            &mut s,
+            "view.pages_per_layer",
+            json!({ "reference": "new", "layers": ["F.Cu"] }),
+        )
+        .unwrap();
+    let v = o.created[1].clone();
+    r.execute(
+        &mut s,
+        "view.set_layer_style",
+        json!({ "ids": [v], "layer": "F.Cu", "color": "#1F77B4" }),
+    )
+    .unwrap();
+    let rest = format!("{REST_DEFAULT}");
+
+    r.execute(
+        &mut s,
+        "view.set_net_colors",
+        json!({ "ids": [v], "mode": "overlay", "groups": ["Supply"] }),
+    )
+    .unwrap();
+    assert_eq!(view(&s, &v).net_colors().mode, NetMode::Overlay);
+    let svg = page_svg(&mut s, dir.path());
+    assert!(svg.contains("#D62728"), "group colour missing");
+    assert!(
+        svg.contains("#1F77B4"),
+        "other copper lost its layer colour"
+    );
+    assert!(!svg.contains(&rest), "overlay must not grey other copper");
+    assert!(svg.contains("NET GROUPS"));
+    assert!(!svg.contains("<image"));
+
+    // No group ticked: everything in the layer colour.
+    r.execute(
+        &mut s,
+        "view.set_net_colors",
+        json!({ "ids": [v], "groups": [] }),
+    )
+    .unwrap();
+    let svg = page_svg(&mut s, dir.path());
+    assert!(svg.contains("#1F77B4"));
+    assert!(!svg.contains(&rest));
+
+    // Highlight, for contrast: other copper in the rest colour.
+    r.execute(
+        &mut s,
+        "view.set_net_colors",
+        json!({ "ids": [v], "mode": "highlight", "groups": ["Supply"] }),
+    )
+    .unwrap();
+    let svg = page_svg(&mut s, dir.path());
+    assert!(svg.contains("#D62728"));
+    assert!(svg.contains(&rest));
+    assert!(!svg.contains("#1F77B4"));
+}
+
 /// With a real kicad-cli: a net-coloured layer is the plain plot (drawn in
 /// the rest colour) with the copper of the coloured nets from the board
 /// file on top. That equals the plain plot exactly when every net's

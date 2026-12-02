@@ -139,12 +139,39 @@ impl Document {
     }
 }
 
+/// Whether a net is found by the text typed into a net search field.
+///
+/// Every word of `query` has to match, ignoring case: a plain word is
+/// looked for in the net's name and in the names of its net classes,
+/// `class:WORD` in the classes only. A net without a class is in
+/// "Default". An empty query finds everything.
+pub fn search_matches(query: &str, net: &str, classes: &[String]) -> bool {
+    let name = net.to_lowercase();
+    let in_class = |word: &str| {
+        if classes.is_empty() {
+            "default".contains(word)
+        } else {
+            classes.iter().any(|c| c.to_lowercase().contains(word))
+        }
+    };
+    query
+        .to_lowercase()
+        .split_whitespace()
+        .all(|term| match term.strip_prefix("class:") {
+            Some(word) => in_class(word),
+            None => name.contains(term) || in_class(term),
+        })
+}
+
 /// A view's net colour mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum NetMode {
     /// The layer's own colour.
     #[default]
     Off,
+    /// The chosen groups in their colours over the layer: other copper
+    /// keeps the layer's own colour.
+    Overlay,
     /// The chosen groups in their colours, other copper in the rest colour.
     Highlight,
     /// Every group in its colour, ungrouped copper in the rest colour.
@@ -155,6 +182,7 @@ impl NetMode {
     pub fn as_str(self) -> &'static str {
         match self {
             NetMode::Off => "off",
+            NetMode::Overlay => "overlay",
             NetMode::Highlight => "highlight",
             NetMode::All => "all",
         }
@@ -163,10 +191,22 @@ impl NetMode {
     pub fn parse(s: &str) -> Option<NetMode> {
         match s {
             "off" => Some(NetMode::Off),
+            "overlay" => Some(NetMode::Overlay),
             "highlight" => Some(NetMode::Highlight),
             "all" => Some(NetMode::All),
             _ => None,
         }
+    }
+
+    /// Whether the view's list of chosen groups decides what is coloured
+    /// (overlay and highlight), as opposed to none or all of them.
+    pub fn picks_groups(self) -> bool {
+        matches!(self, NetMode::Overlay | NetMode::Highlight)
+    }
+
+    /// Whether other copper keeps the colour of its layer.
+    pub fn keeps_layer_color(self) -> bool {
+        self == NetMode::Overlay
     }
 }
 
@@ -174,11 +214,12 @@ impl NetMode {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct NetColors {
     pub mode: NetMode,
-    /// Groups shown in highlight mode (by name).
+    /// Groups shown in overlay and highlight mode (by name).
     pub groups: Vec<String>,
-    /// Colour of other copper; `None` is [`REST_DEFAULT`].
+    /// Colour of other copper in highlight and all mode; `None` is
+    /// [`REST_DEFAULT`]. Overlay mode uses the layer's colour instead.
     pub rest: Option<Rgba>,
-    /// Do not draw other copper at all.
+    /// Do not draw other copper at all (highlight and all mode).
     pub hide_rest: bool,
     pub extra: Vec<Value>,
 }
@@ -197,7 +238,7 @@ impl NetColors {
         match self.mode {
             NetMode::Off => false,
             NetMode::All => true,
-            NetMode::Highlight => self.groups.iter().any(|g| g == name),
+            NetMode::Overlay | NetMode::Highlight => self.groups.iter().any(|g| g == name),
         }
     }
 
@@ -407,6 +448,54 @@ mod tests {
         g.nets = nets.iter().map(|s| s.to_string()).collect();
         g.classes = classes.iter().map(|s| s.to_string()).collect();
         g
+    }
+
+    #[test]
+    fn search_looks_in_names_and_classes() {
+        let none: Vec<String> = Vec::new();
+        let mains = vec!["Mains".to_string(), "HV".to_string()];
+        // Empty finds everything; plain words look in name and classes.
+        assert!(search_matches("", "/ac/L", &mains));
+        assert!(search_matches("  ", "GND", &none));
+        assert!(search_matches("ac", "/ac/L", &none));
+        assert!(search_matches("AC/l", "/ac/L", &none));
+        assert!(search_matches("mains", "/ac/L", &mains));
+        assert!(!search_matches("mains", "/ac/L", &none));
+        // class: looks in classes only.
+        assert!(search_matches("class:hv", "/ac/L", &mains));
+        assert!(!search_matches("class:ac", "/ac/L", &mains));
+        // A net without a class is in Default.
+        assert!(search_matches("class:default", "GND", &none));
+        assert!(search_matches("class:def", "GND", &none));
+        assert!(!search_matches("class:default", "/ac/L", &mains));
+        // Every word has to match.
+        assert!(search_matches("class:mains /ac", "/ac/L", &mains));
+        assert!(!search_matches("class:mains gnd", "/ac/L", &mains));
+    }
+
+    #[test]
+    fn overlay_uses_the_group_list_and_round_trips() {
+        let nc = NetColors {
+            mode: NetMode::Overlay,
+            groups: vec!["Mains".to_string()],
+            ..NetColors::default()
+        };
+        assert!(nc.shows("Mains"));
+        assert!(!nc.shows("24V"));
+        assert!(NetMode::Overlay.picks_groups() && NetMode::Highlight.picks_groups());
+        assert!(!NetMode::All.picks_groups() && !NetMode::Off.picks_groups());
+        assert!(NetMode::Overlay.keeps_layer_color());
+        assert!(!NetMode::Highlight.keeps_layer_color() && !NetMode::All.keeps_layer_color());
+        let v = nc.to_value().unwrap();
+        assert_eq!(NetColors::from_value(&v), nc);
+        for m in [
+            NetMode::Off,
+            NetMode::Overlay,
+            NetMode::Highlight,
+            NetMode::All,
+        ] {
+            assert_eq!(NetMode::parse(m.as_str()), Some(m));
+        }
     }
 
     #[test]

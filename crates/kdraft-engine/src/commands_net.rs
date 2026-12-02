@@ -13,7 +13,7 @@ use crate::error::{EngineError, R};
 use crate::registry::{opt, req, ArgType as T, CommandKind, Outcome, Registry};
 use crate::session::Session;
 
-const MODES: &[&str] = &["off", "highlight", "all"];
+const MODES: &[&str] = &["off", "overlay", "highlight", "all"];
 const SCOPES: &[&str] = &["page", "all"];
 
 /// Margin of a legend from the drawing area's corner, mm.
@@ -106,13 +106,13 @@ pub(crate) fn register(r: &mut Registry) {
             "view.set_net_colors",
             "Net colours",
             CommandKind::Edit,
-            "Colours copper by net group in views that show copper. off: the layer colour; highlight: the chosen groups in their colours, other copper in the rest colour; all: every group in its colour. Pages that get net colours get a net legend unless legend is false.",
+            "Colours copper by net group in views that show copper. off: the layer colour; overlay: the chosen groups in their colours, other copper keeps the layer colour; highlight: the chosen groups in their colours, other copper in the rest colour; all: every group in its colour. Pages that get net colours get a net legend unless legend is false.",
             vec![
                 opt("ids", T::IdList, "views (default: the selection)"),
-                opt("mode", T::Enum { values: MODES }, "off, highlight or all"),
-                opt("groups", T::StringList, "groups shown in highlight mode"),
-                opt("rest", T::String, "colour of other copper #RRGGBB, or default"),
-                opt("hide_rest", T::Bool, "leave other copper out"),
+                opt("mode", T::Enum { values: MODES }, "off, overlay, highlight or all"),
+                opt("groups", T::StringList, "groups shown in overlay and highlight mode"),
+                opt("rest", T::String, "colour of other copper #RRGGBB, or default (highlight, all)"),
+                opt("hide_rest", T::Bool, "leave other copper out (highlight, all)"),
                 opt("legend", T::Bool, "add a net legend to pages without one (default true)"),
             ],
         ),

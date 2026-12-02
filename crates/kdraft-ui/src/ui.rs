@@ -548,6 +548,10 @@ impl App {
             return None;
         }
         let mut h = self.tool.stage_hint().to_string();
+        if self.net_groups.as_ref().is_some_and(|d| d.pick) {
+            // "Pick on canvas" of the Net groups window: a plain click adds.
+            h = "click copper to add its net to the group in the bar".to_string();
+        }
         if let Some(p) = &self.snapped {
             h = format!("{h} · {}", p.label);
         }

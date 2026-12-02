@@ -30,6 +30,11 @@ Layer colours and themes:
 
 ![The assembly view switches from black to kdraft's layer colours and KiCad's default theme; the editor switches to its dark theme](docs/img/colours.gif)
 
+Net groups, for example to show voltage groups: highlight them, overlay
+them on the layer colour, and fill a group by clicking copper:
+
+![Three net groups are highlighted, then overlaid on the layer colour; nets are added to a group by clicking copper; the bottom layer page shows the same groups](docs/img/net-groups.gif)
+
 The board in the animations is the
 [RoyalBlue54L Feather](https://www.crowdsupply.com/lords-boards/royalblue54l-feather)
 by Lord's Boards, one of KiCad's demo projects (see [Credits](#credits)).
@@ -85,9 +90,10 @@ by a person; `docs/PLAN.md` holds the architecture and the roadmap.
   built-in themes (also adapted for white paper) or a colour theme
   imported from KiCad.
 - **Net groups.** Named groups of nets (for example 230 V AC, 24 V,
-  SELV), by name pattern or KiCad net class, coloured in layer views
-  (highlight chosen groups or colour all, the rest in grey), with a net
-  legend on the page; vector output in PDF and SVG.
+  SELV), by name pattern or KiCad net class, or picked by clicking copper.
+  Layer views colour them: over the layer's own colour, with the rest in
+  grey, or all groups at once, with a net legend on the page; vector
+  output in PDF and SVG.
 - **Placement links.** A view can follow another view's position, scale,
   rotation and colours across pages. "Layer pages" creates one page per
   copper layer, all at the same place.

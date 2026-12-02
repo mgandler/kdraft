@@ -491,9 +491,10 @@ fn render_view(
                     for (d, name) in pc.layers.iter().zip(&v.layers) {
                         let (c, o) = v.layer_color(&doc.styles, name);
                         let net = nets.as_ref().filter(|_| name.ends_with(".Cu"));
+                        let layer_color = crate::graphic::color(c, 1.0);
                         let ink_color = match net {
-                            Some(n) => n.rest,
-                            None => Some(crate::graphic::color(c, 1.0)),
+                            Some(n) => n.rest_for(layer_color),
+                            None => Some(layer_color),
                         };
                         let (ink, k) = import::recolor(
                             import::import(d, &m),
@@ -542,13 +543,16 @@ fn render_view(
             // order, in the layer's colour or by net; then the outline.
             for name in v.layers.iter().filter(|l| l.ends_with(".Cu")) {
                 let (c, o) = v.layer_color(&doc.styles, name);
-                let base = crate::graphic::color(c, 1.0).faded(o);
+                let layer_color = crate::graphic::color(c, 1.0);
+                let base = layer_color.faded(o);
                 let items = board.copper(name);
                 content.extend(crate::netcopper::draw(
                     &items,
                     &map.board_to_sheet,
                     &|it| match &nets {
-                        Some(n) => n.color_of(it.net.as_deref()).map(|c| c.faded(o)),
+                        Some(n) => n
+                            .color_of(it.net.as_deref(), layer_color)
+                            .map(|c| c.faded(o)),
                         None => Some(base),
                     },
                 ));

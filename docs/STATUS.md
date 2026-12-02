@@ -689,8 +689,9 @@ class (read from the `.kicad_pro` next to the board: classes, patterns and
 assignments as KiCad 9 and 10 store them). The first group in list order
 wins for a net that matches several; `kdraft check` reports overlaps,
 groups that match nothing and classes the project does not define. Views
-that show copper have a net colour mode (off, highlight, all), a rest
-colour or "hide the rest"; the `colours` link property carries the mode,
+that show copper have a net colour mode (off, overlay, highlight, all;
+overlay keeps other copper in its layer colour), a rest colour or "hide
+the rest" for highlight and all; the `colours` link property carries the mode,
 so layer pages switch together. Pages that get net colours get a net
 legend (a table kind, `net_legend`). Commands: `netgroup.add`, `.update`,
 `.delete`, `.move`, `.from_classes`, `.import`, `view.set_net_colors`,

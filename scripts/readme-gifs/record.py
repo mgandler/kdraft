@@ -301,6 +301,85 @@ def scene_colours():
     return r
 
 
+# Net groups: the inspector with the sections above "Nets" folded, so
+# that the Nets section is in view at this window height.
+NET_MODE = {"Off": (950, 378), "Overlay": (1018, 378), "Highlight": (1086, 378), "All": (1154, 378)}
+NET_TICKS_HIGHLIGHT = [(948, 434), (948, 462), (948, 490)]  # with the "Other copper" row
+NET_GROUPS_BUTTON = (963, 520)  # in overlay mode
+WINDOW_GROUP_3 = (82, 158)
+WINDOW_PICK = (471, 88)
+WINDOW_CLOSE = (776, 39)
+PICK_DONE = (793, 91)
+PICK_PADS = [(565, 331), (609, 331), (653, 331)]
+
+
+def scene_net_groups():
+    r = Rec("net-groups", START)
+    _open(r, 0)
+    r.cmd("netgroup.add", name="USB 5 V", nets=["VBUS", "*USB.VBUS"], label="USB bus power")
+    r.cmd("netgroup.add", name="Battery", nets=["+BATT", "VSYS"], label="Li-Po 3.0-4.2 V")
+    r.cmd("netgroup.add", name="3V3", nets=["VDD", "*_VDD"], label="3.3 V logic")
+    r.cmd("document.set_layer_palette", name="KiCad Default (paper)")
+    r.cmd("view.pages_per_layer", reference="new", layers=["F.Cu", "B.Cu"])
+    for _ in range(3):
+        r.key("PageUp")
+    r.key("PageDown")
+    r.cmd("legend.add_nets", at=[64, 38], scope="all")
+    r.cmd("select.all")
+    r.ui("fit_selection")
+    r.settle()
+    r.wait(800)
+    r.settle()
+    r.cmd("select.clear")
+    r.raw(click=[560, 420])
+    r.settle()
+    # Fold Layers, View, Scale and rotation, Placement link, Position.
+    for y in (594, 412, 284, 204, 136):
+        r.raw(click=[960, y])
+    r.settle()
+    r.ui("clear_toasts")
+    r.park(700, 610)
+
+    r.say("Net groups: nets by name, wildcard or net class, each with a colour")
+    r.hold(2.0)
+    r.say("Highlight: the ticked groups in their colours, other copper grey")
+    r.click(*NET_MODE["Highlight"], sec=0.8)
+    r.hold(0.6)
+    for tick in NET_TICKS_HIGHLIGHT:
+        r.click(*tick, sec=0.45)
+        r.hold(0.35)
+    r.hold(1.6)
+    r.say("Overlay: other copper keeps the colour of its layer")
+    r.click(*NET_MODE["Overlay"], sec=0.7)
+    r.hold(2.4)
+    r.say("Net groups...: patterns, net classes, a searchable net list")
+    r.click(*NET_GROUPS_BUTTON, sec=0.7)
+    r.hold(1.8)
+    r.click(*WINDOW_GROUP_3, sec=0.7)
+    r.hold(0.5)
+    r.say("Pick on canvas: every click on copper adds that net to the group")
+    r.click(*WINDOW_PICK, sec=0.7)
+    r.hold(0.8)
+    for pad in PICK_PADS:
+        r.click(*pad, sec=0.6)
+        r.hold(0.6)
+    r.hold(1.2)
+    r.click(*PICK_DONE, sec=0.6)
+    r.hold(1.4)
+    r.click(*WINDOW_CLOSE, sec=0.5)
+    r.say("Linked layer pages show the same groups")
+    r.key("PageDown")
+    r.cmd("select.all")
+    r.ui("fit_selection")
+    r.cmd("select.clear")
+    r.settle()
+    r.wait(600)
+    r.settle()
+    r.park(700, 610)
+    r.hold(2.8)
+    return r
+
+
 def _renders(r):
     """Waits for kicad-cli: `settle` gives up after 30 s, a render may not."""
     for _ in range(4):
@@ -371,6 +450,7 @@ SCENES = {
     "annotate": scene_annotate,
     "arrange": scene_arrange,
     "colours": scene_colours,
+    "net-groups": scene_net_groups,
     "kicad-3d": scene_kicad_3d,
     "kicad-layers": scene_kicad_layers,
 }

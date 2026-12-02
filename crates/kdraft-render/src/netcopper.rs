@@ -19,8 +19,11 @@ use crate::page::SheetContext;
 pub struct NetPaint {
     /// Nets drawn in a group colour.
     pub colors: HashMap<String, Color>,
-    /// Colour of all other copper; `None` hides it.
+    /// Colour of all other copper; `None` hides it. Not used when
+    /// `layer_rest` is set.
     pub rest: Option<Color>,
+    /// Other copper keeps the colour of its layer (overlay mode).
+    pub layer_rest: bool,
 }
 
 impl NetPaint {
@@ -51,12 +54,24 @@ impl NetPaint {
         Some(NetPaint {
             colors,
             rest: (!nc.hide_rest).then(|| crate::graphic::color(nc.rest_color(), 1.0)),
+            layer_rest: nc.mode.keeps_layer_color(),
         })
     }
 
-    /// Colour of copper of `net`: its group's, else the rest colour.
-    pub fn color_of(&self, net: Option<&str>) -> Option<Color> {
-        net.and_then(|n| self.colors.get(n).copied()).or(self.rest)
+    /// Colour of copper outside the coloured groups on a layer whose own
+    /// colour is `layer`; `None` leaves it out.
+    pub fn rest_for(&self, layer: Color) -> Option<Color> {
+        if self.layer_rest {
+            Some(layer)
+        } else {
+            self.rest
+        }
+    }
+
+    /// Colour of copper of `net` on a layer whose own colour is `layer`:
+    /// its group's, else the colour of other copper.
+    pub fn color_of(&self, net: Option<&str>, layer: Color) -> Option<Color> {
+        self.group_color(net).or_else(|| self.rest_for(layer))
     }
 
     /// Only the group colour (`None` for other copper).

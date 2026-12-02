@@ -26,6 +26,9 @@ pub struct NetGroupsDialog {
     pub filter: String,
     /// Nets ticked in the list.
     pub picked: BTreeSet<String>,
+    /// "Pick on canvas" is on: the pick tool is active and every click on
+    /// copper puts that net into `group` at once.
+    pub pick: bool,
 }
 
 /// Copper of one view's layers in board coordinates, for picking and
@@ -47,24 +50,43 @@ impl App {
         }
         let t = self.tokens();
         let nc = v.net_colors();
-        ui.horizontal(|ui| {
-            Self::label_row(ui, "Net colours");
-            let segs = [Seg::text("Off"), Seg::text("Highlight"), Seg::text("All")];
-            let cur = match nc.mode {
-                NetMode::Off => 0,
-                NetMode::Highlight => 1,
-                NetMode::All => 2,
-            };
-            if let Some(k) = w::segmented(ui, "net-mode", &segs, Some(cur), 190.0) {
-                self.cmd(
-                    "view.set_net_colors",
-                    json!({ "mode": (["off", "highlight", "all"])[k] }),
-                );
-            }
-        });
+        // Four modes do not fit beside a label at the default panel width.
+        ui.label(
+            egui::RichText::new("Net colours")
+                .font(text::small())
+                .color(t.text_secondary),
+        );
+        let segs = [
+            Seg::text("Off"),
+            Seg::text("Overlay"),
+            Seg::text("Highlight"),
+            Seg::text("All"),
+        ];
+        let cur = match nc.mode {
+            NetMode::Off => 0,
+            NetMode::Overlay => 1,
+            NetMode::Highlight => 2,
+            NetMode::All => 3,
+        };
+        let width = ui.available_width().min(272.0);
+        if let Some(k) = w::segmented(ui, "net-mode", &segs, Some(cur), width) {
+            self.cmd(
+                "view.set_net_colors",
+                json!({ "mode": (["off", "overlay", "highlight", "all"])[k] }),
+            );
+        }
         let groups = self.s.doc().net_groups();
         let a = self.s.net_assignment();
-        if nc.mode != NetMode::Off {
+        if nc.mode.keeps_layer_color() {
+            ui.label(
+                egui::RichText::new(
+                    "Ticked groups in their colours; other copper keeps the layer colour.",
+                )
+                .font(text::small())
+                .color(t.text_secondary),
+            );
+        }
+        if matches!(nc.mode, NetMode::Highlight | NetMode::All) {
             ui.horizontal(|ui| {
                 Self::label_row(ui, "Other copper");
                 let rest = nc.rest_color();
@@ -100,9 +122,10 @@ impl App {
         for (i, g) in groups.iter().enumerate() {
             let row = ui.horizontal(|ui| {
                 let shown = nc.shows(&g.name);
-                let mut on = match nc.mode {
-                    NetMode::Highlight => shown,
-                    _ => nc.groups.contains(&g.name),
+                let mut on = if nc.mode.picks_groups() {
+                    shown
+                } else {
+                    nc.groups.contains(&g.name)
                 };
                 swatch(ui, Some(g.color), &g.name, false);
                 let cb = ui.add_enabled(
@@ -173,6 +196,16 @@ impl App {
         }
         let has_project = self.s.net_classes().known.is_some();
         let classes = self.s.net_classes();
+        // Leaving the pick tool by any other way (Esc, another tool) ends
+        // picking from this window.
+        if dlg.pick && self.tool.kind != crate::tools::ToolKind::NetPick {
+            dlg.pick = false;
+        }
+        if dlg.pick {
+            self.net_pick_bar(ctx, &mut dlg);
+            self.net_groups = Some(dlg);
+            return;
+        }
         egui::Window::new("Net groups")
             .open(&mut open)
             .collapsible(false)
@@ -413,11 +446,37 @@ impl App {
                         ui.label("No board loaded.");
                         return;
                     };
+                    // Picking with the mouse: the fastest way to fill a group.
+                    ui.horizontal(|ui| {
+                        let target = dlg.group.clone();
+                        let resp = w::button(
+                            ui,
+                            Some(crate::icons::Icon::NetPick),
+                            "Pick on canvas",
+                            dlg.pick,
+                            target.is_some(),
+                        )
+                        .on_hover_text(
+                            "This window shrinks to a bar; click copper in a view and its net goes into the selected group. Done or Esc brings the window back.",
+                        )
+                        .on_disabled_hover_text("Add a group first");
+                        if resp.clicked() {
+                            dlg.pick = !dlg.pick;
+                            self.set_tool(if dlg.pick {
+                                crate::tools::ToolKind::NetPick
+                            } else {
+                                crate::tools::ToolKind::Select
+                            });
+                        }
+                    });
                     ui.horizontal(|ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut dlg.filter)
-                                .hint_text("Search nets")
+                                .hint_text("Search nets or classes (class:Power)")
                                 .desired_width(200.0),
+                        )
+                        .on_hover_text(
+                            "Words are looked for in net names and net class names; class:NAME looks in classes only.",
                         );
                         let target = dlg.group.clone();
                         let n = dlg.picked.len();
@@ -437,21 +496,35 @@ impl App {
                         }
                     });
                     let stats = board.net_stats();
-                    let f = dlg.filter.to_lowercase();
                     let nets: Vec<&String> = board
                         .net_names()
                         .iter()
-                        .filter(|n| f.is_empty() || n.to_lowercase().contains(&f))
+                        .filter(|n| {
+                            kdraft_doc::netgroup::search_matches(&dlg.filter, n, &classes.of(n))
+                        })
                         .collect();
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "{} of {} nets · class · pads · tracks · group",
-                            nets.len(),
-                            board.net_names().len()
-                        ))
-                        .font(text::small())
-                        .color(t.text_secondary),
-                    );
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{} of {} nets · class · pads · tracks · group",
+                                nets.len(),
+                                board.net_names().len()
+                            ))
+                            .font(text::small())
+                            .color(t.text_secondary),
+                        );
+                        if w::button(ui, None, "Tick shown", false, !nets.is_empty())
+                            .on_hover_text("Tick every net in the list below")
+                            .clicked()
+                        {
+                            dlg.picked.extend(nets.iter().map(|n| (*n).clone()));
+                        }
+                        if w::button(ui, None, "Untick all", false, !dlg.picked.is_empty())
+                            .clicked()
+                        {
+                            dlg.picked.clear();
+                        }
+                    });
                     egui::ScrollArea::vertical().id_salt("net-list").show_rows(
                         ui,
                         20.0,
@@ -496,6 +569,58 @@ impl App {
             });
         if open {
             self.net_groups = Some(dlg);
+        } else if dlg.pick {
+            self.set_tool(crate::tools::ToolKind::Select);
+        }
+    }
+
+    /// While "Pick on canvas" is on, the Net groups window makes room for
+    /// the canvas: a small bar that names the group the clicked nets go
+    /// into (it can be changed there) and ends picking with "Done".
+    fn net_pick_bar(&mut self, ctx: &egui::Context, dlg: &mut NetGroupsDialog) {
+        let t = self.tokens();
+        let groups = self.s.doc().net_groups();
+        let a = self.s.net_assignment();
+        let names: Vec<&str> = groups.iter().map(|g| g.name.as_str()).collect();
+        let cur = dlg.group.clone().unwrap_or_default();
+        let at = groups.iter().position(|g| g.name == cur);
+        let mut done = false;
+        egui::Window::new("Pick nets")
+            .id(egui::Id::unique("net-pick-bar"))
+            .title_bar(false)
+            .resizable(false)
+            .collapsible(false)
+            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 64.0))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new("Click copper: its net goes into").font(text::body()),
+                    );
+                    if let Some(i) = at {
+                        swatch(ui, Some(groups[i].color), &groups[i].name, false);
+                    }
+                    if let Some(k) = w::dropdown(ui, "net-pick-group", &cur, &names, 150.0) {
+                        dlg.group = Some(names[k].to_string());
+                    }
+                    let n = at.and_then(|i| a.members.get(i)).map_or(0, Vec::len);
+                    ui.label(
+                        egui::RichText::new(format!("{n} nets"))
+                            .font(text::small())
+                            .color(t.text_secondary),
+                    );
+                    if w::button(ui, None, "Done", true, true)
+                        .on_hover_text("Back to the Net groups window (Esc)")
+                        .clicked()
+                    {
+                        done = true;
+                    }
+                });
+            });
+        // The group being filled stays outlined on the canvas.
+        self.net_hover_window = dlg.group.clone();
+        if done {
+            dlg.pick = false;
+            self.set_tool(crate::tools::ToolKind::Select);
         }
     }
 
@@ -580,8 +705,9 @@ impl App {
     }
 
     /// Pointer input of the net pick tool: the net under the pointer in
-    /// the status bar; a click selects the net in the Net groups window,
-    /// Shift+click adds it to the group being edited.
+    /// the status bar; a click ticks the net in the Net groups window,
+    /// Shift+click adds it to the group being edited. While "Pick on
+    /// canvas" is on in that window, every click adds at once.
     pub(crate) fn net_pick_input(&mut self, resp: &egui::Response, p: Point, mm_per_px: f64) {
         let hit = self.net_at(p, 3.0 * mm_per_px);
         self.net_status = hit.as_ref().map(|(_, n, o)| match o {
@@ -597,15 +723,28 @@ impl App {
         };
         let shift = resp.ctx.input(|i| i.modifiers.shift);
         let dlg = self.net_groups.get_or_insert_with(NetGroupsDialog::default);
+        let direct = shift || dlg.pick;
         let group = dlg
             .group
             .clone()
             .or_else(|| self.s.doc().net_groups().first().map(|g| g.name.clone()));
-        if shift {
+        if direct {
             match group {
                 Some(g) => {
-                    if self.cmd("netgroup.update", json!({ "name": g, "add_nets": [net] })) {
-                        self.info(format!("net {net} added to {g}"));
+                    let groups = self.s.doc().net_groups();
+                    let gi = groups.iter().position(|x| x.name == g);
+                    let before = self.s.net_assignment().group_of.get(&net).copied();
+                    if gi.is_some() && before == gi {
+                        self.info(format!("net {net} is already in {g}"));
+                    } else if self.cmd("netgroup.update", json!({ "name": g, "add_nets": [net] })) {
+                        // A group earlier in the list keeps a net it matches.
+                        match self.s.net_assignment().group_of.get(&net).copied() {
+                            Some(k) if Some(k) != gi => self.info(format!(
+                                "net {net} added to {g}, but {} comes first and keeps it",
+                                groups[k].name
+                            )),
+                            _ => self.info(format!("net {net} added to {g}")),
+                        }
                     }
                 }
                 None => self.warn("add a net group first (Net groups…)"),
