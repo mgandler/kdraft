@@ -166,6 +166,12 @@ impl App {
             }
             A::Shortcuts => self.show_shortcuts = !self.show_shortcuts,
             A::DocStyles => self.show_doc_styles = !self.show_doc_styles,
+            A::NetGroups => {
+                self.net_groups = match self.net_groups {
+                    Some(_) => None,
+                    None => Some(crate::ui_nets::NetGroupsDialog::default()),
+                }
+            }
             A::LinkPick => self.start_link_pick(),
             A::LayerPages => self.open_layer_pages(),
             A::Settings => {
@@ -286,6 +292,7 @@ impl App {
                 | DialogKind::KicadCli
                 | DialogKind::KicadTheme
                 | DialogKind::PaletteImport
+                | DialogKind::NetGroupsImport
                 | DialogKind::DefaultSheet => String::new(),
                 _ => initial.map(|p| p.display().to_string()).unwrap_or_default(),
             };
@@ -313,6 +320,12 @@ impl App {
             | DialogKind::PaletteImport
             | DialogKind::PaletteExport
             | DialogKind::DefaultSheet => self.prefs_dialog_done(kind, p),
+            DialogKind::NetGroupsImport => {
+                self.cmd(
+                    "netgroup.import",
+                    json!({ "path": p.display().to_string() }),
+                );
+            }
             DialogKind::ChooseSheet => {
                 self.cmd(
                     "page.set_sheet",

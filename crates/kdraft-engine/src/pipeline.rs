@@ -367,6 +367,7 @@ pub fn sheet_context(s: &Session, kicad: Option<&KicadCli>) -> SheetContext {
         }),
         project_vars: project_vars(s),
         bom: s.schematic_bom(),
+        net_classes: s.net_classes(),
     }
 }
 

@@ -57,6 +57,8 @@ pub struct SheetContext {
     pub project_vars: BTreeMap<String, String>,
     /// BOM from `kicad-cli sch export bom`; `None`: derived from the PCB.
     pub bom: Option<std::sync::Arc<kdraft_board::bom::Bom>>,
+    /// KiCad net classes of the board's nets (from the project file).
+    pub net_classes: std::sync::Arc<kdraft_doc::netgroup::NetClasses>,
 }
 
 /// The BOM to show: the schematic's if exported, else the PCB fallback.
@@ -211,7 +213,7 @@ pub fn render_item(
     {
         match it {
             DocItem::View(v) => {
-                let (vi, w) = render_view(v, board, bbox, doc, plot_for, fonts);
+                let (vi, w) = render_view(v, board, bbox, doc, ctx, plot_for, fonts);
                 items.extend(vi);
                 warnings.extend(w);
             }
@@ -219,6 +221,12 @@ pub fn render_item(
                 let data = match t.kind {
                     TableKind::Drill => table::drill_table(board),
                     TableKind::Stackup => table::stackup_table(board),
+                    TableKind::NetLegend => {
+                        let all = doc.net_groups();
+                        let a = ctx.net_classes.assign(&all, board.net_names());
+                        let shown = legend_groups(doc, t, &all);
+                        table::net_legend_table(&shown, &a, &all)
+                    }
                     TableKind::Bom => {
                         let bom = bom_for(board, ctx);
                         let numbers = kdraft_board::bom::number_lines(
@@ -397,6 +405,41 @@ fn render_3d_view(
     (out, warnings)
 }
 
+/// Groups a net legend lists: `(groups all)` every group, otherwise the
+/// groups that views on the legend's page draw in colour (every group when
+/// none does, so a new legend is never empty).
+pub fn legend_groups(
+    doc: &Document,
+    t: &kdraft_doc::Table,
+    all: &[kdraft_doc::netgroup::NetGroup],
+) -> Vec<kdraft_doc::netgroup::NetGroup> {
+    let every = t
+        .extra
+        .iter()
+        .find(|v| v.is("groups"))
+        .and_then(|v| v.args().first())
+        .and_then(|a| a.atom_text())
+        == Some("all");
+    if !every {
+        if let Some(page) = doc
+            .pages
+            .iter()
+            .find(|p| p.items.iter().any(|i| i.id() == Some(&t.id)))
+        {
+            let views: Vec<&View> = page.views().collect();
+            let used = kdraft_doc::netgroup::used_groups(doc, &views);
+            if !used.is_empty() {
+                return all
+                    .iter()
+                    .filter(|g| used.contains(&g.name))
+                    .cloned()
+                    .collect();
+            }
+        }
+    }
+    all.to_vec()
+}
+
 fn native_content(kind: &ViewKind) -> Content {
     match kind {
         ViewKind::Fabrication => Content::FABRICATION,
@@ -411,6 +454,7 @@ fn render_view(
     board: &Board,
     bbox: BBox,
     doc: &Document,
+    ctx: &SheetContext,
     plot_for: &dyn Fn(&View) -> Option<PlotContent>,
     fonts: &Fonts,
 ) -> (Vec<Item>, Vec<String>) {
@@ -429,25 +473,43 @@ fn render_view(
     // Native because no plot was available although one was wanted.
     let fell_back = native && v.wants_plot();
     let mut extent = None;
+    let nets = crate::netcopper::NetPaint::for_view(v, doc, board, ctx);
     match plot {
         Some(pc) => {
             if let Some(m) = import::plot_to_sheet(&pc.fit, &map) {
-                if v.plain_black(&doc.styles) {
+                if v.plain_black(&doc.styles) && nets.is_none() {
                     for d in &pc.layers {
                         content.extend(import::import(d, &m));
                     }
                 } else {
                     // Layers in list order, each in its colour; drill
                     // knock-outs once on top, as in a multi-layer plot.
+                    // With net colours, a copper layer's plot is drawn in
+                    // the rest colour (or left out) and the copper of the
+                    // coloured nets from the board file on top of it.
                     let mut knock = Vec::new();
                     for (d, name) in pc.layers.iter().zip(&v.layers) {
                         let (c, o) = v.layer_color(&doc.styles, name);
+                        let net = nets.as_ref().filter(|_| name.ends_with(".Cu"));
+                        let ink_color = match net {
+                            Some(n) => n.rest,
+                            None => Some(crate::graphic::color(c, 1.0)),
+                        };
                         let (ink, k) = import::recolor(
                             import::import(d, &m),
-                            crate::graphic::color(c, 1.0),
+                            ink_color.unwrap_or(Color::BLACK),
                             o,
                         );
-                        content.extend(ink);
+                        if ink_color.is_some() {
+                            content.extend(ink);
+                        }
+                        if let Some(n) = net {
+                            content.extend(crate::netcopper::draw(
+                                &board.copper(name),
+                                &map.board_to_sheet,
+                                &|it| n.group_color(it.net.as_deref()).map(|c| c.faded(o)),
+                            ));
+                        }
                         knock.extend(k);
                     }
                     content.extend(knock);
@@ -474,6 +536,40 @@ fn render_view(
             }
             extent = l.bbox();
             content = l.items;
+        }
+        None if v.shows_copper() && native_content(&v.kind) == Content::LAYER => {
+            // Real copper from the board file, layer by layer in list
+            // order, in the layer's colour or by net; then the outline.
+            for name in v.layers.iter().filter(|l| l.ends_with(".Cu")) {
+                let (c, o) = v.layer_color(&doc.styles, name);
+                let base = crate::graphic::color(c, 1.0).faded(o);
+                let items = board.copper(name);
+                content.extend(crate::netcopper::draw(
+                    &items,
+                    &map.board_to_sheet,
+                    &|it| match &nets {
+                        Some(n) => n.color_of(it.net.as_deref()).map(|c| c.faded(o)),
+                        None => Some(base),
+                    },
+                ));
+            }
+            if v.drill_marks() != kdraft_doc::DrillMarks::None {
+                let small = v.drill_marks() == kdraft_doc::DrillMarks::Small;
+                for h in board.holes() {
+                    let p = if small {
+                        Path::circle(h.position, h.shape.tool_diameter().min(0.3) / 2.0)
+                    } else {
+                        native::hole_path(&h)
+                    };
+                    content.push(Item::filled(p.transform(&map.board_to_sheet), Color::WHITE));
+                }
+            }
+            let pal = native::Palette::for_view(v, &doc.styles);
+            let outline = Content {
+                pads: false,
+                ..Content::LAYER
+            };
+            content.extend(native::render_with(board, &map, side, outline, fonts, &pal));
         }
         None => {
             let pal = native::Palette::for_view(v, &doc.styles);

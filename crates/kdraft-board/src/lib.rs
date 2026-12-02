@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bom;
+pub mod copper;
 mod diff;
 mod drill;
 pub mod edit;
@@ -83,3 +84,5 @@ impl Board {
 mod ext_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_copper;

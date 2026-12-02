@@ -259,6 +259,7 @@ impl App {
             }
         }
         self.paint_overlays(&painter, pi, &sp, &to_rect, &t);
+        self.paint_net_highlight(&painter, &sp);
         self.paint_handles(&painter, &sp, &t);
         self.text_editor(ui, &sp);
         self.label_editor(ui, &sp);
@@ -1126,6 +1127,11 @@ impl App {
             self.snapped = None;
             return;
         };
+        if self.tool.kind == ToolKind::NetPick {
+            self.snapped = None;
+            self.net_pick_input(resp, raw, mm_per_px);
+            return;
+        }
         if self.tool.kind.picks_anchors() {
             if let (Some(board), Some(page)) = (self.s.board_arc(), self.s.current_page().cloned())
             {

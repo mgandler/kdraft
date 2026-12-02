@@ -17,6 +17,8 @@ pub struct Column {
     /// Cells hold drill-symbol row indices: drawn as the symbol (with the
     /// letter kept as invisible, searchable text).
     pub symbols: bool,
+    /// Cells hold `#RRGGBB` colours: drawn as a filled swatch.
+    pub swatch: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -78,6 +80,7 @@ fn col(key: &str, title: &str, align: HAlign) -> Column {
         title: title.to_string(),
         align,
         symbols: false,
+        swatch: false,
     }
 }
 
@@ -129,6 +132,7 @@ pub fn drill_table(board: &Board) -> TableData {
         columns: vec![
             Column {
                 symbols: true,
+                swatch: false,
                 ..col("symbol", "SYM", HAlign::Center)
             },
             col("diameter", "SIZE (mm)", HAlign::Right),
@@ -360,6 +364,22 @@ pub fn layout(t: &TableData, at: Point, style: TableStyle, fonts: &Fonts) -> (Ve
                 continue;
             }
             let a = t.columns.get(i).map_or(HAlign::Left, |c| c.align);
+            if t.columns.get(i).is_some_and(|c| c.swatch) {
+                if let Some(rgba) = kdraft_doc::style::Rgba::parse(cell) {
+                    let c = Point::new(cell_x(i, HAlign::Center), y);
+                    let (w, h) = (2.4 * th, 0.9 * th);
+                    let r = BBox {
+                        min: Point::new(c.x - w / 2.0, c.y - h / 2.0),
+                        max: Point::new(c.x + w / 2.0, c.y + h / 2.0),
+                    };
+                    items.push(Item::filled(
+                        Path::rect(&r),
+                        crate::graphic::color(rgba, 1.0),
+                    ));
+                    items.push(Item::stroked(Path::rect(&r), thin.clone()));
+                    continue;
+                }
+            }
             if t.columns.get(i).is_some_and(|c| c.symbols) && !*bold {
                 let c = Point::new(cell_x(i, HAlign::Center), y);
                 items.extend(crate::symbols::draw(
@@ -381,6 +401,57 @@ pub fn layout(t: &TableData, at: Point, style: TableStyle, fonts: &Fonts) -> (Ve
         }
     }
     (items, bbox)
+}
+
+/// Net names listed in a legend row when a group has at most this many.
+pub const LEGEND_MAX_NAMES: usize = 6;
+
+/// The net legend: one row per group (swatch, name, label, number of nets
+/// and the nets when there are few).
+pub fn net_legend_table(
+    groups: &[kdraft_doc::netgroup::NetGroup],
+    a: &kdraft_doc::netgroup::Assignment,
+    all: &[kdraft_doc::netgroup::NetGroup],
+) -> TableData {
+    let mut swatch = col("swatch", "", HAlign::Center);
+    swatch.swatch = true;
+    let rows = groups
+        .iter()
+        .map(|g| {
+            let members = all
+                .iter()
+                .position(|x| x.name == g.name)
+                .and_then(|i| a.members.get(i))
+                .cloned()
+                .unwrap_or_default();
+            let names = if members.is_empty() {
+                "-".to_string()
+            } else if members.len() <= LEGEND_MAX_NAMES {
+                members.join(", ")
+            } else {
+                format!("{}, ...", members[..LEGEND_MAX_NAMES - 1].join(", "))
+            };
+            vec![
+                g.color.to_string(),
+                g.name.clone(),
+                g.label.clone().unwrap_or_default(),
+                members.len().to_string(),
+                names,
+            ]
+        })
+        .collect();
+    TableData {
+        title: "NET GROUPS".to_string(),
+        columns: vec![
+            swatch,
+            col("group", "GROUP", HAlign::Left),
+            col("label", "DESCRIPTION", HAlign::Left),
+            col("count", "NETS", HAlign::Right),
+            col("nets", "NET NAMES", HAlign::Left),
+        ],
+        rows,
+        footer: None,
+    }
 }
 
 /// Column keys of a BOM table shown when the document selects none.

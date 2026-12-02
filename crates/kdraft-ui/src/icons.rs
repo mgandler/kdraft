@@ -124,6 +124,7 @@ icons! {
     Circle = "circle",
     Unlink = "unlink",
     Settings = "settings",
+    NetPick = "net-pick",
 }
 
 struct P<'a> {
@@ -774,6 +775,13 @@ fn draw(p: &P<'_>, icon: Icon) {
         }
         I::Polyline => {
             p.path(&[(1.5, 13.5), (5.0, 4.0), (10.0, 11.0), (14.5, 2.5)], false);
+        }
+        I::NetPick => {
+            // A trace ending in a via, picked by an arrow tip.
+            p.path(&[(1.5, 14.5), (5.5, 10.5), (9.0, 10.5)], false);
+            p.circle(11.5, 10.5, 2.5);
+            p.line(7.0, 1.5, 7.0, 7.0);
+            p.line(7.0, 1.5, 10.5, 5.0);
         }
         I::Circle => {
             p.circle(8.0, 8.0, 6.0);

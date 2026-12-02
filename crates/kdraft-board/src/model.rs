@@ -37,6 +37,14 @@ pub struct Board {
     pub stackup: Option<Stackup>,
     pub footprints: Vec<Footprint>,
     pub vias: Vec<Via>,
+    /// Track segments and arcs.
+    pub tracks: Vec<crate::copper::Track>,
+    /// Stored zone fills, per zone and layer.
+    pub zones: Vec<crate::copper::ZoneFill>,
+    /// Graphics on copper layers (board and footprints).
+    pub copper_graphics: Vec<crate::copper::CopperGraphic>,
+    /// Net names in file order, without the unnamed net `""`.
+    pub nets: Vec<String>,
     pub outline: Outline,
     pub hash: BoardHash,
     /// Things kdraft read but could not interpret; never fatal.
@@ -339,6 +347,20 @@ pub struct Pad {
     /// `(roundrect_rratio r)`: corner radius as a fraction of the smaller
     /// side, for `roundrect` pads.
     pub roundrect_rratio: Option<f64>,
+    /// `(chamfer_ratio r)`: chamfer size as a fraction of the smaller side.
+    pub chamfer_ratio: Option<f64>,
+    /// `(chamfer top_left ...)`: the chamfered corners.
+    pub chamfer: Vec<String>,
+    /// `(rect_delta dx dy)` of trapezoid pads.
+    pub rect_delta: Option<Size>,
+    /// `(options (anchor rect|circle))` of custom pads.
+    pub anchor: String,
+    /// `(primitives ...)` of custom pads, in the pad's frame.
+    pub primitives: Vec<crate::copper::PadPrimitive>,
+    /// `(remove_unused_layers yes)`.
+    pub remove_unused_layers: bool,
+    /// `(keep_end_layers yes)`.
+    pub keep_end_layers: bool,
     pub drill: Option<Drill>,
     pub layers: Vec<String>,
     pub net: Option<String>,
@@ -398,5 +420,9 @@ pub struct Via {
     pub layers: Vec<String>,
     pub kind: ViaType,
     pub net: Option<String>,
+    /// `(remove_unused_layers yes)`.
+    pub remove_unused_layers: bool,
+    /// `(keep_end_layers yes)`.
+    pub keep_end_layers: bool,
     pub uuid: Option<String>,
 }

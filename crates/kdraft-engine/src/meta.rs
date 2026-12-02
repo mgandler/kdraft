@@ -415,6 +415,11 @@ pub fn meta(name: &str) -> Meta {
         "link.select_reference" | "link.select_followers" => menu(Arrange, Some("link"), None),
         "link.set" | "link.set_offset" | "link.set_follow" => m(Arrange),
         "link.match_colours" => menu(Arrange, Some("link"), None),
+        "netgroup.from_classes" => menu(Page, None, None),
+        "legend.add_nets" => menu(Insert, None, None),
+        "netgroup.add" | "netgroup.update" | "netgroup.delete" | "netgroup.move"
+        | "netgroup.import" => m(Page),
+        "view.set_net_colors" => m(Edit),
         "view.pages_per_layer" => m(Insert),
         "style.paste" => menu(Edit, None, Some("Ctrl+Alt+V")),
         "item.reset_style" => menu(Edit, None, None),

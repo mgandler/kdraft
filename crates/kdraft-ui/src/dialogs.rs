@@ -27,6 +27,8 @@ pub enum DialogKind {
     PaletteExport,
     /// Settings > Documents: the default drawing sheet.
     DefaultSheet,
+    /// Net groups: another document to import groups from.
+    NetGroupsImport,
 }
 
 impl DialogKind {
@@ -44,6 +46,7 @@ impl DialogKind {
             DialogKind::PaletteImport => "Import palette",
             DialogKind::PaletteExport => "Export palette",
             DialogKind::DefaultSheet => "Default drawing sheet",
+            DialogKind::NetGroupsImport => "Import net groups from a document",
         }
     }
 
@@ -58,7 +61,9 @@ impl DialogKind {
                 ("KiCad boards", &["kicad_pcb"]),
             ],
             DialogKind::OpenBoard => &[("KiCad boards", &["kicad_pcb"])],
-            DialogKind::SaveAs => &[("kdraft documents", &["kdraft"])],
+            DialogKind::SaveAs | DialogKind::NetGroupsImport => {
+                &[("kdraft documents", &["kdraft"])]
+            }
             DialogKind::ExportPdf => &[("PDF", &["pdf"])],
             DialogKind::ExportPng => &[("PNG images", &["png"])],
             DialogKind::ExportSvg => &[("SVG drawings", &["svg"])],

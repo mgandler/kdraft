@@ -36,15 +36,39 @@ pub(crate) fn read_board(tree: &Tree, hash: BoardHash) -> R<Board> {
     let mut footprints = Vec::new();
     let mut vias = Vec::new();
     let mut edges = Vec::new();
+    let mut tracks = Vec::new();
+    let mut zones = Vec::new();
+    let mut copper_graphics = Vec::new();
     for item in root.lists() {
         match item.head() {
             Some("footprint") | Some("module") => {
                 let index = footprints.len();
-                let (fp, fp_edges) = read_footprint(item, &nets, index, &mut warnings)?;
+                let (fp, fp_edges, fp_copper) = read_footprint(item, &nets, index, &mut warnings)?;
                 footprints.push(fp);
                 edges.extend(fp_edges);
+                copper_graphics.extend(fp_copper);
             }
             Some("via") => vias.push(read_via(item, &nets, &mut warnings)?),
+            Some("segment") | Some("arc") => {
+                if let Some(t) = read_track(item, &nets)? {
+                    tracks.push(t);
+                }
+            }
+            Some("zone") => zones.extend(read_zone(item, &nets)?),
+            Some(h)
+                if h.starts_with("gr_") && layer_of(item)?.is_some_and(|l| l.ends_with(".Cu")) =>
+            {
+                if let Some(shape) = read_shape(item, &h[3..], None, &mut warnings)? {
+                    copper_graphics.push(crate::copper::CopperGraphic {
+                        layer: layer_of(item)?.unwrap_or_default(),
+                        shape,
+                        width: stroke_width(item)?.max(0.0),
+                        filled: is_filled(item)?,
+                        net: net_of(item, &nets)?,
+                        footprint: None,
+                    });
+                }
+            }
             Some(h) if h.starts_with("gr_") && layer_of(item)?.as_deref() == Some("Edge.Cuts") => {
                 if let Some(shape) = read_shape(item, &h[3..], None, &mut warnings)? {
                     edges.push(EdgePrimitive {
@@ -74,8 +98,12 @@ pub(crate) fn read_board(tree: &Tree, hash: BoardHash) -> R<Board> {
             Some(s) => Some(read_stackup(s)?),
             None => None,
         },
+        nets: net_list(&nets, &footprints, &vias, &tracks, &zones),
         footprints,
         vias,
+        tracks,
+        zones,
+        copper_graphics,
         outline: Outline::build(edges, DEFAULT_CHAIN_TOLERANCE),
         hash,
         warnings,
@@ -98,6 +126,15 @@ fn opt_f64(node: Node<'_>, head: &str) -> R<Option<f64>> {
 
 fn opt_bool(node: Node<'_>, head: &str) -> R<Option<bool>> {
     Ok(opt_str(node, head)?.map(|s| matches!(s.as_str(), "yes" | "true")))
+}
+
+/// `(head)` (older files) or `(head yes)`.
+fn flag(node: Node<'_>, head: &str) -> R<bool> {
+    match node.find(head) {
+        Some(n) if n.len() == 1 => Ok(true),
+        Some(_) => Ok(opt_bool(node, head)?.unwrap_or(false)),
+        None => Ok(false),
+    }
 }
 
 /// `(head x y)` as a point.
@@ -140,6 +177,113 @@ fn read_net_table(root: Node<'_>) -> R<HashMap<i64, String>> {
         }
     }
     Ok(nets)
+}
+
+/// All net names: the net table (KiCad 9) in its order, then names only
+/// used on items (KiCad 10 has no table), sorted.
+fn net_list(
+    table: &HashMap<i64, String>,
+    fps: &[Footprint],
+    vias: &[Via],
+    tracks: &[crate::copper::Track],
+    zones: &[crate::copper::ZoneFill],
+) -> Vec<String> {
+    let mut by_code: Vec<(&i64, &String)> = table.iter().collect();
+    by_code.sort();
+    let mut out: Vec<String> = by_code
+        .into_iter()
+        .map(|(_, n)| n.clone())
+        .filter(|n| !n.is_empty())
+        .collect();
+    let mut seen: std::collections::HashSet<String> = out.iter().cloned().collect();
+    let mut more = std::collections::BTreeSet::new();
+    let used = fps
+        .iter()
+        .flat_map(|f| f.pads.iter().map(|p| &p.net))
+        .chain(vias.iter().map(|v| &v.net))
+        .chain(tracks.iter().map(|t| &t.net))
+        .chain(zones.iter().map(|z| &z.net));
+    for n in used.flatten() {
+        if !seen.contains(n) {
+            more.insert(n.clone());
+        }
+    }
+    for n in more {
+        seen.insert(n.clone());
+        out.push(n);
+    }
+    out
+}
+
+/// `(segment ...)` or `(arc ...)` on a copper layer.
+fn read_track(t: Node<'_>, nets: &HashMap<i64, String>) -> R<Option<crate::copper::Track>> {
+    let Some(layer) = layer_of(t)? else {
+        return Ok(None);
+    };
+    let mid = match t.find("mid") {
+        Some(m) => Some(point(m)?),
+        None => None,
+    };
+    if t.head() == Some("arc") && mid.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(crate::copper::Track {
+        layer,
+        start: req_point(t, "start")?,
+        mid,
+        end: req_point(t, "end")?,
+        width: opt_f64(t, "width")?.unwrap_or(0.0),
+        net: net_of(t, nets)?,
+        uuid: opt_str(t, "uuid")?,
+    }))
+}
+
+/// The stored fills of a zone, one per layer. KiCad 9 writes `(net 3)
+/// (net_name "GND")`, KiCad 10 `(net "GND")`.
+fn read_zone(z: Node<'_>, nets: &HashMap<i64, String>) -> R<Vec<crate::copper::ZoneFill>> {
+    let net = match opt_str(z, "net_name")? {
+        Some(n) if !n.is_empty() => Some(n),
+        _ => net_of(z, nets)?,
+    };
+    let teardrop = z.find("attr").is_some_and(|a| a.find("teardrop").is_some());
+    let mut by_layer: Vec<crate::copper::ZoneFill> = Vec::new();
+    let single = layer_of(z)?;
+    for fp in z.find_all("filled_polygon") {
+        let layer = match layer_of(fp)? {
+            Some(l) => l,
+            None => match &single {
+                Some(l) => l.clone(),
+                None => continue,
+            },
+        };
+        let mut ring = Vec::new();
+        if let Some(pts) = fp.find("pts") {
+            for it in pts.lists() {
+                match it.head() {
+                    Some("xy") => ring.push(PolyItem::Point { at: point(it)? }),
+                    Some("arc") => ring.push(PolyItem::Arc {
+                        start: req_point(it, "start")?,
+                        mid: req_point(it, "mid")?,
+                        end: req_point(it, "end")?,
+                    }),
+                    _ => {}
+                }
+            }
+        }
+        if ring.len() < 3 {
+            continue;
+        }
+        match by_layer.iter_mut().find(|f| f.layer == layer) {
+            Some(f) => f.polygons.push(ring),
+            None => by_layer.push(crate::copper::ZoneFill {
+                layer,
+                net: net.clone(),
+                polygons: vec![ring],
+                teardrop,
+            }),
+        }
+    }
+    Ok(by_layer)
 }
 
 /// `(net 3 "GND")` (KiCad 9), `(net "GND")` (KiCad 10) or `(net 3)`.
@@ -253,7 +397,11 @@ fn read_footprint(
     nets: &HashMap<i64, String>,
     index: usize,
     warnings: &mut Vec<String>,
-) -> R<(Footprint, Vec<EdgePrimitive>)> {
+) -> R<(
+    Footprint,
+    Vec<EdgePrimitive>,
+    Vec<crate::copper::CopperGraphic>,
+)> {
     let lib_id = fp.str_at(1)?.into_owned();
     let layer = layer_of(fp)?.unwrap_or_else(|| "F.Cu".to_string());
     let (position, rotation) = at(fp)?;
@@ -309,6 +457,7 @@ fn read_footprint(
     let mut edges = Vec::new();
     let mut graphics = Vec::new();
     let mut texts = Vec::new();
+    let mut copper = Vec::new();
     for g in fp.lists() {
         let Some(head) = g.head() else { continue };
         if head == "property" || head == "fp_text" {
@@ -321,6 +470,19 @@ fn read_footprint(
             continue;
         };
         let Some(gl) = layer_of(g)? else { continue };
+        if gl.ends_with(".Cu") {
+            if let Some(shape) = read_shape(g, kind, Some(&place), warnings)? {
+                copper.push(crate::copper::CopperGraphic {
+                    layer: gl.clone(),
+                    shape,
+                    width: stroke_width(g)?.max(0.0),
+                    filled: is_filled(g)?,
+                    net: net_of(g, nets)?,
+                    footprint: reference.clone(),
+                });
+            }
+            continue;
+        }
         let class = FpLayer::classify(&gl);
         let is_edge = gl == "Edge.Cuts";
         if class.is_none() && !is_edge {
@@ -377,6 +539,7 @@ fn read_footprint(
             texts,
         },
         edges,
+        copper,
     ))
 }
 
@@ -527,11 +690,65 @@ fn read_pad(p: Node<'_>, place: &Placement, nets: &HashMap<i64, String>) -> R<Pa
             Some(r) => Some(r.f64_at(1)?),
             None => None,
         },
+        chamfer_ratio: opt_f64(p, "chamfer_ratio")?,
+        chamfer: p.find("chamfer").map(atoms).unwrap_or_default(),
+        rect_delta: match p.find("rect_delta") {
+            Some(d) if d.len() > 2 => Some(Size {
+                w: d.f64_at(1)?,
+                h: d.f64_at(2)?,
+            }),
+            _ => None,
+        },
+        anchor: match p.find("options") {
+            Some(o) => opt_str(o, "anchor")?.unwrap_or_else(|| "rect".to_string()),
+            None => "rect".to_string(),
+        },
+        primitives: read_primitives(p)?,
+        remove_unused_layers: flag(p, "remove_unused_layers")?,
+        keep_end_layers: flag(p, "keep_end_layers")?,
         drill,
         layers: p.find("layers").map(atoms).unwrap_or_default(),
         net: net_of(p, nets)?,
         uuid: opt_str(p, "uuid")?.or(opt_str(p, "tstamp")?),
     })
+}
+
+/// `(primitives (gr_poly ...) (gr_line ...) ...)` of a custom pad, in the
+/// pad's frame. A polygon without `(fill ...)` is filled; a circle or
+/// rectangle without it is filled when its width is 0.
+fn read_primitives(p: Node<'_>) -> R<Vec<crate::copper::PadPrimitive>> {
+    let Some(prims) = p.find("primitives") else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    let mut ignore = Vec::new();
+    for g in prims.lists() {
+        let Some(kind) = g.head().and_then(|h| h.strip_prefix("gr_")) else {
+            continue;
+        };
+        if matches!(kind, "bbox" | "vector") {
+            continue;
+        }
+        let Some(shape) = read_shape(g, kind, None, &mut ignore)? else {
+            continue;
+        };
+        let width = stroke_width(g)?.max(0.0);
+        let filled = if g.find("fill").is_some() {
+            is_filled(g)?
+        } else {
+            match kind {
+                "poly" => true,
+                "circle" | "rect" => width == 0.0,
+                _ => false,
+            }
+        };
+        out.push(crate::copper::PadPrimitive {
+            shape,
+            width,
+            filled,
+        });
+    }
+    Ok(out)
 }
 
 /// `(drill D)`, `(drill oval W H)`, each with optional `(offset x y)`.
@@ -605,6 +822,8 @@ fn read_via(v: Node<'_>, nets: &HashMap<i64, String>, warnings: &mut Vec<String>
         layers: v.find("layers").map(atoms).unwrap_or_default(),
         kind,
         net: net_of(v, nets)?,
+        remove_unused_layers: flag(v, "remove_unused_layers")?,
+        keep_end_layers: flag(v, "keep_end_layers")?,
         uuid: opt_str(v, "uuid")?.or(opt_str(v, "tstamp")?),
     })
 }

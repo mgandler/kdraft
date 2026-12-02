@@ -460,6 +460,18 @@ pub(crate) fn run(s: &mut Session, a: LayerPagesArgs) -> R<Outcome> {
     link::resolve(&mut d);
     let own = root.as_ref().map_or(0, |r| own_colour_count(&d, r));
     s.set_doc(d);
+    // Pages whose views colour copper by net get a net legend.
+    for id in created.clone() {
+        let on = matches!(
+            s.find_item(&id).and_then(|(pi, _)| s.doc().pages[pi].item(&id)),
+            Some(Item::View(v)) if v.net_colors().mode != kdraft_doc::netgroup::NetMode::Off
+        );
+        if on {
+            if let Some((pi, _)) = s.find_item(&id) {
+                created.extend(crate::commands_net::ensure_legend(s, pi).map(Id));
+            }
+        }
+    }
     if let Some(pid) = first_page {
         s.selection = Selection {
             page: Some(pid),

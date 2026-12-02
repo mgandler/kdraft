@@ -99,6 +99,9 @@ pub enum ToolKind {
     Rect,
     Polyline,
     Circle,
+    /// Shows the net under the pointer; click ticks it in Net groups,
+    /// Shift+click adds it to the group being edited.
+    NetPick,
 }
 
 impl ToolKind {
@@ -311,7 +314,7 @@ impl Tool {
         self.pointer = Some(p);
         use ToolKind as K;
         match self.kind {
-            K::Select | K::Pan => Out::Nothing,
+            K::Select | K::Pan | K::NetPick => Out::Nothing,
             K::View(kind) => self.done(Placement::View { kind, at: p }),
             K::Table(kind) => self.done(Placement::Table { kind, at: p }),
             K::Notes => self.done(Placement::Notes { at: p }),
@@ -509,6 +512,9 @@ impl Tool {
             (K::DimOrdinate, Stage::Two(..)) => "click to place the leader",
             (K::Callout(_), Stage::Start) => "pick the part",
             (K::Callout(_), _) => "click to place the balloon",
+            (K::NetPick, _) => {
+                "click copper to tick its net; Shift+click adds it to the current group"
+            }
             (K::Select | K::Pan, _) => "",
         }
     }

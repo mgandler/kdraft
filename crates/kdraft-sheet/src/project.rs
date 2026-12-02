@@ -14,6 +14,61 @@ pub struct Project {
     pub board_sheet: Option<String>,
     /// `schematic.page_layout_descr_file`, informational.
     pub schematic_sheet: Option<String>,
+    /// Net classes: `net_settings.classes[].name`, in file order.
+    pub net_classes: Vec<String>,
+    /// `net_settings.netclass_patterns`: (class, pattern).
+    pub netclass_patterns: Vec<(String, String)>,
+    /// `net_settings.netclass_assignments`: net name to classes (KiCad 9
+    /// and 10 store a list, older projects a single name).
+    pub netclass_assignments: BTreeMap<String, Vec<String>>,
+}
+
+/// KiCad-like net name pattern: `*` matches any run of characters, `?` one
+/// character, everything else itself; the whole name must match; case
+/// matters, as in KiCad's net names.
+pub fn net_pattern_match(pattern: &str, name: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let n: Vec<char> = name.chars().collect();
+    // Iterative glob with backtracking to the last `*`.
+    let (mut i, mut j) = (0usize, 0usize);
+    let mut star: Option<(usize, usize)> = None;
+    while j < n.len() {
+        if i < p.len() && (p[i] == '?' || p[i] == n[j]) && p[i] != '*' {
+            i += 1;
+            j += 1;
+        } else if i < p.len() && p[i] == '*' {
+            star = Some((i, j));
+            i += 1;
+        } else if let Some((si, sj)) = star {
+            i = si + 1;
+            j = sj + 1;
+            star = Some((si, sj + 1));
+        } else {
+            return false;
+        }
+    }
+    while i < p.len() && p[i] == '*' {
+        i += 1;
+    }
+    i == p.len()
+}
+
+impl Project {
+    /// Net classes of `net`: its assignments, then classes whose patterns
+    /// match, without duplicates. Empty means KiCad's `Default`.
+    pub fn classes_of(&self, net: &str) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .netclass_assignments
+            .get(net)
+            .cloned()
+            .unwrap_or_default();
+        for (class, pat) in &self.netclass_patterns {
+            if !out.contains(class) && net_pattern_match(pat, net) {
+                out.push(class.clone());
+            }
+        }
+        out
+    }
 }
 
 impl Project {
@@ -37,6 +92,40 @@ impl Project {
                 .filter(|f| !f.trim().is_empty())
                 .map(str::to_string)
         };
+        if let Some(ns) = v.get("net_settings") {
+            if let Some(cl) = ns.get("classes").and_then(|c| c.as_array()) {
+                for c in cl {
+                    if let Some(n) = c.get("name").and_then(|n| n.as_str()) {
+                        p.net_classes.push(n.to_string());
+                    }
+                }
+            }
+            if let Some(pats) = ns.get("netclass_patterns").and_then(|c| c.as_array()) {
+                for e in pats {
+                    if let (Some(c), Some(pat)) = (
+                        e.get("netclass").and_then(|x| x.as_str()),
+                        e.get("pattern").and_then(|x| x.as_str()),
+                    ) {
+                        p.netclass_patterns.push((c.to_string(), pat.to_string()));
+                    }
+                }
+            }
+            if let Some(a) = ns.get("netclass_assignments").and_then(|c| c.as_object()) {
+                for (net, cls) in a {
+                    let list: Vec<String> = match cls {
+                        serde_json::Value::String(s) => vec![s.clone()],
+                        serde_json::Value::Array(xs) => xs
+                            .iter()
+                            .filter_map(|x| x.as_str().map(str::to_string))
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    if !list.is_empty() {
+                        p.netclass_assignments.insert(net.clone(), list);
+                    }
+                }
+            }
+        }
         p.board_sheet = sheet("pcbnew");
         p.schematic_sheet = sheet("schematic");
         Ok(p)

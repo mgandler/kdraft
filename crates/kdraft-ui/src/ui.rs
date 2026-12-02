@@ -39,6 +39,7 @@ impl App {
         // The settings page takes the place of the panels and the canvas.
         let prefs = self.prefs.is_some();
 
+        self.net_hover_group = self.net_hover_window.take();
         egui::Panel::top("top")
             .exact_size(TOP_H)
             .show_separator_line(false)
@@ -107,6 +108,7 @@ impl App {
         self.palette_window(&ctx);
         self.shortcuts_window(&ctx);
         self.doc_styles_window(&ctx);
+        self.net_groups_window(&ctx);
         self.layer_pages_window(&ctx);
         self.renumber_window(&ctx);
         self.about_window(&ctx);
@@ -440,6 +442,17 @@ impl App {
             );
             if self.s.current_page_index().is_some() {
                 ui.label(small(format!("{:.0} %", self.zoom_percent())));
+            }
+            if let Some(n) = self
+                .net_status
+                .clone()
+                .filter(|_| self.tool.kind == crate::tools::ToolKind::NetPick)
+            {
+                ui.label(
+                    egui::RichText::new(n)
+                        .font(text::mono())
+                        .color(t.accent_text),
+                );
             }
             if let Some(h) = self.tool_hint() {
                 ui.label(

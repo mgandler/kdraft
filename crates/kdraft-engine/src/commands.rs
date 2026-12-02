@@ -25,7 +25,7 @@ const VIEW_KINDS: &[&str] = &[
     "layer",
     "render3d",
 ];
-const TABLE_KINDS: &[&str] = &["drill", "stackup", "bom", "custom"];
+const TABLE_KINDS: &[&str] = &["drill", "stackup", "bom", "custom", "net_legend"];
 const SIDES: &[&str] = &["front", "back"];
 const MARKS: &[&str] = &["none", "small", "actual", "default"];
 const RENDER_MODES: &[&str] = &["plot", "native", "default"];
@@ -62,6 +62,7 @@ pub(crate) fn register(r: &mut Registry) {
     crate::commands_style::register(r);
     crate::commands_geom::register(r);
     crate::commands_link::register(r);
+    crate::commands_net::register(r);
     register_dimensions(r);
     register_notes(r);
     r.add(

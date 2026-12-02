@@ -641,3 +641,28 @@ fn malformed_settings_are_kept_and_reported() {
     assert!(out.contains("kicad_cli = auto"), "{out}");
     assert!(dir.path().join("settings.json.bad").exists());
 }
+
+#[test]
+fn inspect_nets() {
+    let (code, out, _) = run(&["inspect".as_ref(), "--nets".as_ref(), k9().as_os_str()]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("3 nets"), "{out}");
+    let gnd = out.lines().find(|l| l.starts_with("GND")).unwrap();
+    assert!(gnd.contains("Default"), "{gnd}");
+    let (code, out, _) = run(&[
+        "inspect".as_ref(),
+        "--nets".as_ref(),
+        "--json".as_ref(),
+        k9().as_os_str(),
+    ]);
+    assert_eq!(code, 0);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let vcc = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["net"] == "VCC")
+        .unwrap();
+    assert_eq!(vcc["vias"], 1);
+    assert!(vcc["pads"].as_u64().unwrap() >= 3);
+}

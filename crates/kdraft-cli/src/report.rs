@@ -469,3 +469,68 @@ mod tests {
         assert_eq!(fmt_scale(1.0), "1:1");
     }
 }
+
+/// One net of `inspect --nets`.
+#[derive(Debug, Clone, Serialize)]
+pub struct NetRow {
+    pub net: String,
+    /// KiCad net classes; empty means `Default`.
+    pub classes: Vec<String>,
+    pub pads: usize,
+    pub tracks: usize,
+    pub vias: usize,
+    pub zones: usize,
+}
+
+/// The board's nets with classes from the project next to it.
+pub fn nets(path: &Path, b: &Board) -> Vec<NetRow> {
+    let project =
+        kdraft_sheet::Project::for_board(path).and_then(|p| kdraft_sheet::Project::load(&p).ok());
+    let stats = b.net_stats();
+    b.net_names()
+        .iter()
+        .map(|n| {
+            let st = stats.get(n).cloned().unwrap_or_default();
+            NetRow {
+                net: n.clone(),
+                classes: project
+                    .as_ref()
+                    .map(|p| p.classes_of(n))
+                    .unwrap_or_default(),
+                pads: st.pads,
+                tracks: st.tracks,
+                vias: st.vias,
+                zones: st.zones,
+            }
+        })
+        .collect()
+}
+
+pub fn nets_text(rows: &[NetRow]) -> String {
+    let mut s = String::new();
+    let w = rows
+        .iter()
+        .map(|r| r.net.chars().count())
+        .max()
+        .unwrap_or(3)
+        .max(3);
+    let _ = writeln!(
+        s,
+        "{:<w$}  {:<16} {:>5} {:>6} {:>5} {:>5}",
+        "net", "class", "pads", "tracks", "vias", "zones"
+    );
+    for r in rows {
+        let class = if r.classes.is_empty() {
+            "Default".to_string()
+        } else {
+            r.classes.join(",")
+        };
+        let _ = writeln!(
+            s,
+            "{:<w$}  {:<16} {:>5} {:>6} {:>5} {:>5}",
+            r.net, class, r.pads, r.tracks, r.vias, r.zones
+        );
+    }
+    let _ = writeln!(s, "{} nets", rows.len());
+    s
+}

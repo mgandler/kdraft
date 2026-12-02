@@ -9,6 +9,7 @@ mod commands;
 pub mod commands_callout;
 mod commands_geom;
 mod commands_link;
+mod commands_net;
 mod commands_style;
 pub mod enable;
 mod error;
@@ -38,5 +39,7 @@ mod tests_geom;
 mod tests_link_colours;
 #[cfg(test)]
 mod tests_links;
+#[cfg(test)]
+mod tests_nets;
 #[cfg(test)]
 mod tests_palette;

@@ -868,6 +868,7 @@ impl App {
         }
         if v.kind != ViewKind::Drill {
             self.layers_section(ui, v);
+            self.nets_section(ui, v);
         }
         let fab = v.kind == ViewKind::Assembly || v.layers.iter().any(|l| l.ends_with(".Fab"));
         if fab && self.section(ui, "assembly", "Assembly") {

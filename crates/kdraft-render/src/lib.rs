@@ -13,6 +13,7 @@ pub mod font;
 pub mod graphic;
 pub mod import;
 pub mod native;
+pub mod netcopper;
 pub mod notes;
 pub mod page;
 pub mod pdf;

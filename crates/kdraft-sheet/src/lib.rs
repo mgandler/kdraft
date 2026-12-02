@@ -9,7 +9,9 @@ pub mod vars;
 mod wks;
 
 pub use error::SheetError;
-pub use project::{resolve_path, select_sheet, Project, SheetChoice, SheetOrigin, DEFAULT_SHEET};
+pub use project::{
+    net_pattern_match, resolve_path, select_sheet, Project, SheetChoice, SheetOrigin, DEFAULT_SHEET,
+};
 pub use resolve::{increment_label, PageSpec, ResolvedSheet, SLine, SPolygon, SRect, SText};
 pub use vars::{legacy_to_vars, PageInfo, TextVars};
 pub use wks::*;

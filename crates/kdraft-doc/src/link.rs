@@ -342,8 +342,14 @@ pub fn match_colours(r: &crate::View, f: &mut crate::View) -> bool {
     for o in rc.layers.iter().filter(|o| shared(&o.layer)) {
         fc.set(&o.layer, Some(o.color), Some(o.opacity));
     }
+    // Net colours (mode, chosen groups, rest) follow with the colours.
+    let rn = r.net_colors();
+    let nets_changed = f.net_colors() != rn;
+    if nets_changed {
+        f.set_net_colors(&rn);
+    }
     if fc == before {
-        return false;
+        return nets_changed;
     }
     f.set_layer_colors(&fc);
     true
@@ -351,12 +357,17 @@ pub fn match_colours(r: &crate::View, f: &mut crate::View) -> bool {
 
 /// Layers both views draw whose colours differ (as drawn).
 pub fn colour_differences(st: &crate::Styles, a: &crate::View, b: &crate::View) -> Vec<String> {
-    a.layers
+    let mut out: Vec<String> = a
+        .layers
         .iter()
         .filter(|l| b.layers.contains(l))
         .filter(|l| a.layer_color(st, l) != b.layer_color(st, l))
         .cloned()
-        .collect()
+        .collect();
+    if a.shows_copper() && b.shows_copper() && a.net_colors() != b.net_colors() {
+        out.push("net colours".to_string());
+    }
+    out
 }
 
 /// Moves every follower to its reference's placement. Links to missing

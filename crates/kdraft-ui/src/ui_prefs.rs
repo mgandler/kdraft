@@ -466,6 +466,15 @@ impl App {
                 d.layer_palette = names[k].clone();
             }
         });
+        if self.s.board().is_some() {
+            let n = self.s.doc().net_groups().len();
+            w::row(ui, "Net groups", |ui| {
+                ui.label(egui::RichText::new(format!("{n} in this document")).font(text::body()));
+                if w::button(ui, None, "Net groups…", false, true).clicked() {
+                    self.net_groups = Some(crate::ui_nets::NetGroupsDialog::default());
+                }
+            });
+        }
         w::row(ui, "3D resolution", |ui| {
             let mut s = d.render_dpi.to_string();
             let r = ui.add(egui::TextEdit::singleline(&mut s).desired_width(60.0));

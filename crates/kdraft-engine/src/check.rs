@@ -286,6 +286,54 @@ pub fn extends_outside(e: &BBox, area: &BBox, strip: Option<&BBox>) -> bool {
 }
 
 /// Runs all checks on a session (native rendering; no kicad-cli).
+/// Net groups that match no net, nets in more than one group, and
+/// classes the project does not define (any more).
+pub fn net_group_findings(s: &Session) -> Vec<Finding> {
+    let groups = s.doc().net_groups();
+    if groups.is_empty() {
+        return Vec::new();
+    }
+    let a = s.net_assignment();
+    let has_project = s.net_classes().known.is_some();
+    let mut out = Vec::new();
+    for g in &a.empty {
+        out.push(Finding {
+            severity: Severity::Warning,
+            code: "net-group-empty",
+            page: 0,
+            item: None,
+            message: format!("net group \"{g}\" matches no net of the board"),
+        });
+    }
+    for (net, gs) in &a.conflicts {
+        out.push(Finding {
+            severity: Severity::Warning,
+            code: "net-group-overlap",
+            page: 0,
+            item: None,
+            message: format!(
+                "net {net} is in groups {}; it is drawn as \"{}\" (the first in the list)",
+                gs.join(", "),
+                gs[0]
+            ),
+        });
+    }
+    for (g, c) in &a.missing_classes {
+        out.push(Finding {
+            severity: Severity::Warning,
+            code: "net-group-class",
+            page: 0,
+            item: None,
+            message: if has_project {
+                format!("net group \"{g}\" refers to net class \"{c}\", which the project does not define")
+            } else {
+                format!("net group \"{g}\" refers to net class \"{c}\", but there is no project file to read classes from")
+            },
+        });
+    }
+    out
+}
+
 pub fn check(s: &mut Session) -> Report {
     let mut out = Vec::new();
     let Some(board) = s.board_arc() else {
@@ -302,6 +350,7 @@ pub fn check(s: &mut Session) -> Report {
         });
         return Report { findings: out };
     };
+    out.extend(net_group_findings(s));
     if let Some(h) = &s.doc().source.board_hash {
         if *h != board.hash.to_hex() {
             out.push(Finding {

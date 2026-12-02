@@ -322,6 +322,28 @@ content; older files with only `target` read as before. Document options:
 `(styles ... (callout_numbering document) (strict_callout_numbering
 yes))`; the shape is the style attribute `shape`.
 
+## Net groups
+
+Page > Net groups… (also Settings > Documents, and the Nets section of a
+view) opens the Net groups window: the groups on the left (colour swatch,
+name with the number of nets, move up and down, delete; Add group, One
+group per net class, Import… from another .kdraft), the selected group's
+name, description, net patterns and net classes below; on the right a
+searchable list of all nets with class, pad and track counts and the
+group a net is in. Tick nets and "Add n to <group>". The first group in
+the list wins for a net that matches several.
+
+A view that shows copper has a Nets section in the inspector: Net colours
+Off / Highlight / All, the colour of other copper (or Hide), and the
+groups with a tick for Highlight. Hovering a group (here or in the window)
+outlines its copper on the canvas. "Pick net" (also a tool) shows the net
+under the pointer in the status bar; click ticks it in the Net groups
+window, Shift+click adds it to the group being edited.
+
+Pages whose views get net colours get a net legend (top left of the
+drawing area); Insert > Net legend adds one by hand. A legend lists the
+groups the page's views show, or all groups (`scope all`).
+
 ## Placement links
 
 Items on different pages can share one placement: link an item to a

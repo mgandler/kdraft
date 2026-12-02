@@ -30,6 +30,10 @@ enum Command {
         board: PathBuf,
         #[arg(long)]
         json: bool,
+        /// List the nets with their KiCad net classes (from the project
+        /// file next to the board) and pad, track, via and zone counts.
+        #[arg(long)]
+        nets: bool,
     },
     /// Print the drill table aggregated from pads and vias.
     DrillTable {
@@ -304,7 +308,21 @@ fn run(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         Command::Settings(c) => settings_cmd::run(c),
         Command::Kicad(c) => settings_cmd::kicad(c),
-        Command::Inspect { board, json } => {
+        Command::Inspect {
+            board,
+            json,
+            nets: true,
+        } => {
+            let b = load(&board)?;
+            let rows = report::nets(&board, &b);
+            if json {
+                print_json(&rows)?;
+            } else {
+                print!("{}", report::nets_text(&rows));
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Inspect { board, json, .. } => {
             let b = load(&board)?;
             let r = report::inspect(&board, &b);
             if json {

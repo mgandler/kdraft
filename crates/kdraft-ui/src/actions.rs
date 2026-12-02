@@ -50,6 +50,7 @@ pub enum AppAct {
     ToggleLocked,
     Tool(ToolKind),
     DocStyles,
+    NetGroups,
     LinkPick,
     LayerPages,
     RenumberCallouts,
@@ -459,6 +460,15 @@ const APP: &[AppDef] = {
             None,
         ),
         (
+            A::NetGroups,
+            "app.net_groups",
+            "Net groups…",
+            "Named groups of nets (voltage groups) coloured in copper views: members by name pattern or net class, a searchable net list",
+            Page,
+            None,
+            None,
+        ),
+        (
             A::LinkPick,
             "app.link_pick",
             "Link placement to…",
@@ -619,6 +629,13 @@ pub const TOOLS: &[(ToolKind, &str, &str, Icon, &str)] = &[
         "P",
     ),
     (ToolKind::Circle, "tool.circle", "Circle", Icon::Circle, "C"),
+    (
+        ToolKind::NetPick,
+        "tool.net_pick",
+        "Pick net",
+        Icon::NetPick,
+        "",
+    ),
 ];
 
 /// The catalogue, built once from the registry.

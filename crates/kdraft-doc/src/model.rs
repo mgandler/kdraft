@@ -383,6 +383,7 @@ symbol_enum!(TableKind {
     Drill = "drill",
     Stackup = "stackup",
     Custom = "custom",
+    NetLegend = "net_legend",
 });
 
 // `linear`: horizontal or vertical, whichever is larger; `radial`: older

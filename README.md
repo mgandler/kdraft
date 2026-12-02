@@ -84,6 +84,10 @@ by a person; `docs/PLAN.md` holds the architecture and the roadmap.
 - **Layer colours.** Per view or per document: black, greyscale, KiCad's
   built-in themes (also adapted for white paper) or a colour theme
   imported from KiCad.
+- **Net groups.** Named groups of nets (for example 230 V AC, 24 V,
+  SELV), by name pattern or KiCad net class, coloured in layer views
+  (highlight chosen groups or colour all, the rest in grey), with a net
+  legend on the page; vector output in PDF and SVG.
 - **Placement links.** A view can follow another view's position, scale,
   rotation and colours across pages. "Layer pages" creates one page per
   copper layer, all at the same place.

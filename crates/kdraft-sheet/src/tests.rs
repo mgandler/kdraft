@@ -244,3 +244,51 @@ fn ext_sheets_and_projects_load() {
     }
     eprintln!("{wks} sheets, {pro} projects");
 }
+
+#[test]
+fn net_patterns_like_kicad() {
+    use crate::net_pattern_match as m;
+    assert!(m("+24V", "+24V"));
+    assert!(!m("+24V", "+24V_F"));
+    assert!(m("/power/*", "/power/VBUS"));
+    assert!(!m("/power/*", "/Power/VBUS"));
+    assert!(m("*_HV", "PHASE_HV"));
+    assert!(m("?ND", "GND"));
+    assert!(m("*", ""));
+    assert!(m("a*b*c", "axxbyyc"));
+    assert!(!m("a*b*c", "axxbyy"));
+    assert!(!m("", "x"));
+}
+
+#[test]
+fn net_classes_from_kicad_9_and_10_projects() {
+    // KiCad 9/10: lists; older: a single class name.
+    let text = r#"{"net_settings": {
+        "classes": [{"name": "Default"}, {"name": "Mains"}, {"name": "USB"}],
+        "netclass_patterns": [{"netclass": "Mains", "pattern": "/ac/*"}, {"netclass": "Mains", "pattern": "L?"}],
+        "netclass_assignments": {"/usb/D+": ["USB"], "/usb/D-": "USB", "/ac/N": ["USB"]}
+    }}"#;
+    let p = Project::parse(text, std::path::Path::new("x.kicad_pro")).unwrap();
+    assert_eq!(p.net_classes, vec!["Default", "Mains", "USB"]);
+    assert_eq!(p.classes_of("/usb/D-"), vec!["USB"]);
+    assert_eq!(p.classes_of("L1"), vec!["Mains"]);
+    assert_eq!(p.classes_of("/ac/N"), vec!["USB", "Mains"]);
+    assert!(p.classes_of("GND").is_empty());
+    // Real demo projects, when fetched.
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures-ext");
+    for (f, class, net) in [
+        (
+            "10/royalblue54L_feather__RoyalBlue54L-Feather.kicad_pro",
+            "USB_DIFF",
+            "/USB/D+",
+        ),
+        ("9/video__video.kicad_pro", "pwr", "+12V"),
+        ("10/video__video.kicad_pro", "pwr", "+3.3V"),
+    ] {
+        let Ok(p) = Project::load(&root.join(f)) else {
+            continue;
+        };
+        assert!(p.net_classes.contains(&class.to_string()), "{f}");
+        assert!(p.classes_of(net).contains(&class.to_string()), "{f} {net}");
+    }
+}

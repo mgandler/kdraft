@@ -35,6 +35,7 @@ mod ui_inspector;
 mod ui_left;
 mod ui_link;
 mod ui_menu;
+mod ui_nets;
 pub mod ui_prefs;
 pub mod ui_style;
 mod ui_textedit;

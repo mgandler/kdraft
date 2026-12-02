@@ -157,6 +157,25 @@ sources**.
   part.step`); every board-dependent item and command then reports "no
   board in this document" instead of failing.
 
+## Closest approach between net groups (proposal, not built)
+
+An annotation item `clearance` with a view, a layer (or "all copper
+layers") and two net groups. kdraft computes, from the native copper
+geometry of the board file (the same shapes as the net colours: tracks as
+round-ended segments and arcs, pads, vias, zone fills as polygons), the
+smallest copper-to-copper distance between any piece of group A and any
+piece of group B on that layer: per pair of shapes the exact distance
+(segment-segment, segment-arc, polygon edge to segment minus half widths),
+pruned with an R-tree over shape boxes grown by the current best distance.
+It draws a marker at the two closest points with a leader and the value
+("0.42 mm, kdraft measurement"), and optionally the n closest places.
+Through-hole pads count on every layer they flash on. It is labelled as a
+measurement by kdraft, not a design rule check: no creepage along
+surfaces or through slots, no clearance classes, no knowledge of
+insulation coordination. The value updates with the board; `kdraft check`
+can warn when a stored limit (entered by the user) is not met. ODB++
+sources provide the same shapes per net from their features.
+
 ## Sync pipeline
 
 1. File watcher sees a board/project/schematic change, debounces.

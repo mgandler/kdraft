@@ -681,6 +681,66 @@ fixture runner, so plots and the 3D picture are recorded/stand-in data).
   layer pages?"), and the log showed errors "render thumb:<page>: page
   gone" / "render sheet:<page>: page gone" after deleting a page.
 
+## Net groups and coloured copper (2026-12-02)
+
+Net groups belong to the document: name, colour, description, members by
+net name pattern (`*`, `?`, whole name, case-sensitive) and by KiCad net
+class (read from the `.kicad_pro` next to the board: classes, patterns and
+assignments as KiCad 9 and 10 store them). The first group in list order
+wins for a net that matches several; `kdraft check` reports overlaps,
+groups that match nothing and classes the project does not define. Views
+that show copper have a net colour mode (off, highlight, all), a rest
+colour or "hide the rest"; the `colours` link property carries the mode,
+so layer pages switch together. Pages that get net colours get a net
+legend (a table kind, `net_legend`). Commands: `netgroup.add`, `.update`,
+`.delete`, `.move`, `.from_classes`, `.import`, `view.set_net_colors`,
+`legend.add_nets`; `kdraft inspect --nets`.
+
+How copper is coloured: the board file's own geometry (tracks and arcs
+with round ends, vias, pads in their shapes, the stored zone fills) is
+drawn for the coloured nets. In plotted views the kicad-cli plot of the
+layer is drawn in the rest colour underneath, so copper without a net
+(text, graphics) stays and nothing is refilled. The native preview draws
+all copper from the board file now (it drew only pad outlines before).
+This replaces the private-copy route (one plot per group): it needs no
+extra plots and no edited boards, and is exact where the native geometry
+is; see "Unverified" below for where it is not.
+
+Verified here:
+- native F.Cu copper of the KiCad 9 test board against kicad-cli's recorded
+  plot of the same layer (`netcopper::tests`): copper area agrees within
+  2 % (anti-aliased edges), drill marks excluded;
+- shapes against hand-computed outlines: rect, oval, roundrect, chamfered
+  corners, trapezoid (KiCad's corner formula), custom pads (anchor,
+  polygon, line, ring), tracks, arcs, through and blind vias, zone fills,
+  KiCad 9 net table and KiCad 10 net names on items, unused inner flashes;
+- every fetched KiCad 9/10 demo board loads its copper; on the Feather demo
+  every track end that lies on a pad has the pad's net (hundreds of ends);
+  user board B (no project file): 4 copper layers, 6496 copper pieces in
+  8 ms, 1051 track ends on pads all agree;
+- net classes of the Feather and video demo projects; commands, checks,
+  link following, legends, file round trip; SVG export with group colours
+  as vector paths and no raster image; kittest of the whole flow;
+- headless screenshots in /home/claude/kdraft-samples/nets/ (native
+  preview, no kicad-cli here).
+
+Needs the user's KiCad: `real_kicad_net_copper_equals_plot` (ignored)
+plots every copper layer with kicad-cli and checks that the net copper
+from the board file lies inside the plot (composite equals the plain
+plot), printing the plot-only area per layer. On Windows:
+
+    set KDRAFT_KICAD_CLI=C:\Program Files\KiCad\9.0\bin\kicad-cli.exe
+    set KDRAFT_NETS_BOARD=C:\path\to\board.kicad_pcb
+    cargo test -p kdraft-engine real_kicad_net_copper -- --ignored --nocapture
+
+Unverified or approximated: pads with a KiCad 9 padstack use their default
+shape on every layer; unconnected inner-layer flashes with
+`remove_unused_layers` are dropped when no track, via or fill of their net
+reaches them (KiCad decides by its connectivity); net names containing `*`
+or `?` cannot be matched literally; black-and-white export keeps groups
+apart by colour only (no hatching); the net list of the project is not
+re-read when only the `.kicad_pro` changes (reload the board).
+
 ## Uniform layer pages (2026-11-25)
 
 Reported on Windows: Edge.Cuts looked different on the F.Cu and In1.Cu

@@ -276,6 +276,35 @@ impl Session {
         self.bom = bom;
     }
 
+    /// KiCad net classes of the board's nets, from the project file (none
+    /// known without a project).
+    pub fn net_classes(&self) -> Arc<kdraft_doc::netgroup::NetClasses> {
+        match (self.board(), &self.project) {
+            (Some(b), Some((p, _))) => Arc::new(kdraft_doc::netgroup::NetClasses::from_project(
+                p,
+                b.net_names(),
+            )),
+            _ => Arc::new(kdraft_doc::netgroup::NetClasses::default()),
+        }
+    }
+
+    /// Net group membership of the board's nets.
+    pub fn net_assignment(&self) -> kdraft_doc::netgroup::Assignment {
+        self.net_assignment_for(&self.doc().net_groups())
+    }
+
+    /// Membership of the board's nets in `groups`.
+    pub fn net_assignment_for(
+        &self,
+        groups: &[kdraft_doc::netgroup::NetGroup],
+    ) -> kdraft_doc::netgroup::Assignment {
+        let nets = self
+            .board()
+            .map(|b| b.net_names().to_vec())
+            .unwrap_or_default();
+        self.net_classes().assign(groups, &nets)
+    }
+
     /// The schematic BOM if fetched.
     pub fn schematic_bom(&self) -> Option<Arc<kdraft_board::bom::Bom>> {
         self.bom.clone()

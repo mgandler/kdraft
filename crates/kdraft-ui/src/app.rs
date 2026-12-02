@@ -161,6 +161,16 @@ pub struct App {
     pub prop_drag: Option<&'static str>,
     /// Document styles window open.
     pub show_doc_styles: bool,
+    /// The "Net groups" window, when open.
+    pub net_groups: Option<crate::ui_nets::NetGroupsDialog>,
+    /// Net group whose copper is outlined on the canvas (hovered in a list).
+    pub net_hover_group: Option<String>,
+    /// Group hovered in the Net groups window (applied next frame).
+    pub net_hover_window: Option<String>,
+    /// Net under the pointer (net pick tool), for the status bar.
+    pub net_status: Option<String>,
+    /// Copper of the last view picked or highlighted.
+    pub net_hits_cache: Option<crate::ui_nets::NetHits>,
     /// Handle drag in progress.
     pub edit_drag: Option<crate::ui_handles::EditDrag>,
     /// Selected vertex of a polyline or polygon (Delete removes it).
@@ -424,6 +434,11 @@ impl App {
             watch_path: None,
             prop_drag: None,
             show_doc_styles: false,
+            net_groups: None,
+            net_hover_group: None,
+            net_hover_window: None,
+            net_status: None,
+            net_hits_cache: None,
             edit_drag: None,
             sel_vertex: None,
             shift_held: false,
@@ -1531,6 +1546,10 @@ impl App {
             }
             "shortcuts" => {
                 self.show_shortcuts = true;
+                return true;
+            }
+            "net_groups" => {
+                self.net_groups = Some(crate::ui_nets::NetGroupsDialog::default());
                 return true;
             }
             "theme_light" | "theme_dark" => {

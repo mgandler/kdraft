@@ -55,9 +55,23 @@ pub fn item_key(item: &Item, doc: &Document, inputs_gen: &Key) -> Key {
                         && matches!(i, Item::NoteList(_) | Item::Table(_)))
             })
             .collect(),
+        // A net legend lists the groups that views on its page show.
+        Item::Table(t) if t.kind == kdraft_doc::TableKind::NetLegend => doc
+            .pages
+            .iter()
+            .filter(|p| p.items.iter().any(|i| i.id() == item.id()))
+            .flat_map(|p| p.items.iter())
+            .filter(|i| matches!(i, Item::View(_)))
+            .collect(),
         _ => Vec::new(),
     };
-    hash_debug(&[&it, &doc.styles, &deps, inputs_gen])
+    // Net groups colour copper of views and fill legends.
+    let groups = match item {
+        Item::View(v) if v.shows_copper() => doc.net_groups(),
+        Item::Table(t) if t.kind == kdraft_doc::TableKind::NetLegend => doc.net_groups(),
+        _ => Vec::new(),
+    };
+    hash_debug(&[&it, &doc.styles, &deps, &groups, inputs_gen])
 }
 
 /// Key of a page's drawing sheet.
@@ -79,6 +93,7 @@ pub fn sheet_key(doc: &Document, index: usize, inputs_gen: &Key) -> Key {
 pub fn page_key(doc: &Document, index: usize, inputs_gen: &Key) -> Key {
     hash_debug(&[
         &doc.pages[index],
+        &doc.net_groups(),
         &index,
         &doc.pages.len(),
         &doc.styles,
