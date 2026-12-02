@@ -119,12 +119,26 @@ jobs:
       # The AppImage tools are downloaded while packaging and need FUSE or
       # the extract-and-run mode. If this step fails, the .deb and the
       # archive are still published.
+      #
+      # cargo-packager 0.11.8 copies its AppRun with mode 0744, and current
+      # appimagetool refuses an AppRun that not everybody may execute. So
+      # when the first attempt fails, the mode is corrected in the
+      # packager's cache and the script it generated is run again.
       - name: AppImage
         if: runner.os == 'Linux'
         continue-on-error: true
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: cargo packager --release --formats appimage
+        run: |
+          if ! cargo packager --release --formats appimage; then
+            echo "::notice::AppImage: second attempt with a world-executable AppRun"
+            chmod 755 "$HOME"/.cache/.cargo-packager/AppImage/AppRun-*
+            cd target/packages/.cargo-packager/appimage
+            rm -rf ./*.AppDir
+            bash ./build_appimage.sh
+            cd -
+          fi
+          ls -l target/packages/*.AppImage
 
       - name: Collect files
         run: |
