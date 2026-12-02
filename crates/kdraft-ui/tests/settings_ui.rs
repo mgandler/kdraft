@@ -162,10 +162,14 @@ fn settings_page_custom_kicad_cli_and_theme_import() {
     assert!(h.state().prefs.is_none());
     // The status bar entry opens the KiCad section (once the plots are
     // done, so the text does not change under the pointer).
-    wait(&mut h, |a| a.kicad_status().contains("plots ready"));
+    // Every worker idle, so that no status text changes width and moves
+    // the entry between press and release.
+    wait(&mut h, |a| {
+        a.kicad_status().contains("plots ready") && a.idle()
+    });
     h.run_steps(3);
-    let status = h.state().kicad_status();
-    h.get_by_label(&status).click();
+    wait(&mut h, |a| a.idle());
+    h.get_by_label(kdraft_ui::strings::KICAD_STATUS).click();
     h.run_steps(3);
     assert_eq!(
         h.state().prefs,

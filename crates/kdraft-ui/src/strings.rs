@@ -41,3 +41,6 @@ pub const HIDE: &str = "Hide";
 pub const SHOW: &str = "Show";
 pub const LOCK: &str = "Lock";
 pub const UNLOCK: &str = "Unlock";
+
+/// Accessible name of the status bar's kicad-cli entry.
+pub const KICAD_STATUS: &str = "kicad-cli status";

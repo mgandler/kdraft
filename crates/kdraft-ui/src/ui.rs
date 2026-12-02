@@ -516,9 +516,13 @@ impl App {
                 }
                 ui.label(small(jobs));
                 // kicad-cli: opens Settings > KiCad.
-                if ui
-                    .add(egui::Button::new(small(self.kicad_status())).frame(false))
-                    .on_hover_text("kicad-cli in use; click for Settings > KiCad")
+                let r = ui.add(egui::Button::new(small(self.kicad_status())).frame(false));
+                // A fixed name for accessibility and tests: the text changes
+                // with the plot jobs.
+                r.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, S::KICAD_STATUS)
+                });
+                if r.on_hover_text("kicad-cli in use; click for Settings > KiCad")
                     .clicked()
                 {
                     self.open_prefs(crate::ui_prefs::PrefsSection::Kicad);
