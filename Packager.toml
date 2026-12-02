@@ -1,0 +1,70 @@
+# Installers, built by cargo-packager (https://github.com/crabnebula-dev/cargo-packager):
+#
+#   cargo build --release --locked -p kdraft-ui -p kdraft-cli
+#   cargo packager --release --formats <deb|appimage|nsis|dmg>
+#
+# .github/workflows/release.yml does this on Linux, Windows and macOS.
+# `version` has to equal the workspace version in Cargo.toml; the CI
+# workflow checks that.
+
+name = "kdraft"
+product-name = "kdraft"
+version = "0.1.0"
+identifier = "io.github.mgandler.kdraft"
+description = "Fabrication and assembly drawings for KiCad boards"
+long-description = """
+kdraft reads a KiCad board, lays out a drawing set (fabrication view, \
+assembly views, drill drawing, drill table, layer stack, bill of \
+materials, notes, dimensions, callouts) on drawing sheets and exports it \
+as PDF, SVG or PNG. Contains the editor (kdraft-gui) and the command-line \
+tool (kdraft)."""
+homepage = "https://github.com/mgandler/kdraft"
+authors = ["the kdraft authors"]
+publisher = "kdraft"
+copyright = "Copyright (C) the kdraft authors. GNU GPL version 3 or later."
+license-file = "LICENSE"
+category = "DeveloperTool"
+
+binaries-dir = "target/release"
+out-dir = "target/packages"
+binaries = [
+    { path = "kdraft-gui", main = true },
+    { path = "kdraft" },
+]
+icons = [
+    "assets/icons/32x32.png",
+    "assets/icons/128x128.png",
+    "assets/icons/256x256.png",
+    "assets/icons/512x512.png",
+    "assets/icons/kdraft.icns",
+    "assets/icons/kdraft.ico",
+]
+# Notices that have to travel with the binaries.
+resources = ["LICENSE", "NOTICE", "README.md", "assets/fonts/OFL-IBM-Plex.txt"]
+
+[[file-associations]]
+extensions = ["kdraft"]
+mime-type = "application/x-kdraft"
+description = "kdraft drawing set"
+name = "kdraft drawing set"
+role = "editor"
+
+[nsis]
+# Per user, no administrator rights needed.
+installer-mode = "currentUser"
+installer-icon = "assets/icons/kdraft.ico"
+
+[macos]
+minimum-system-version = "11.0"
+# Ad-hoc signature (there is no Apple developer certificate): Apple
+# Silicon does not start unsigned code. Gatekeeper still asks on first
+# start.
+signing-identity = "-"
+
+[deb]
+section = "electronics"
+
+# Tells the desktop that *.kdraft is application/x-kdraft, which the
+# desktop entry opens with the editor.
+[deb.files]
+"assets/linux/kdraft-mime.xml" = "usr/share/mime/packages/io.github.mgandler.kdraft.xml"

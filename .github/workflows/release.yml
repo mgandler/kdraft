@@ -1,0 +1,176 @@
+# Builds the installers and portable archives.
+#
+#   - Push a tag vX.Y.Z (X.Y.Z = the version in Cargo.toml): the files are
+#     attached to a draft release for that tag. Look at it, then publish it.
+#   - "Run workflow" on the Actions page: the same files as workflow
+#     artifacts, without a release.
+#
+# Nothing is code-signed: Windows SmartScreen and macOS Gatekeeper warn on
+# first start (see README, Installing).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  PACKAGER_VERSION: "0.11.8"
+
+jobs:
+  prepare:
+    name: Version and draft release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Version
+        id: version
+        run: |
+          workspace=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          packager=$(grep -m1 '^version = ' Packager.toml | cut -d'"' -f2)
+          echo "Cargo.toml $workspace, Packager.toml $packager, ref $GITHUB_REF"
+          test -n "$workspace"
+          if [ "$workspace" != "$packager" ]; then
+            echo "::error::Packager.toml has version $packager, Cargo.toml has $workspace"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$workspace" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $workspace in Cargo.toml (expected v$workspace)"
+            exit 1
+          fi
+          echo "version=$workspace" >> "$GITHUB_OUTPUT"
+      - name: Draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "release $GITHUB_REF_NAME exists already; files will be replaced"
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+              --title "kdraft ${{ steps.version.outputs.version }}" --generate-notes
+          fi
+
+  build:
+    name: ${{ matrix.name }}
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The older Ubuntu, so that the binaries also start on systems
+          # with an older glibc.
+          - name: linux-x86_64
+            os: ubuntu-22.04
+            formats: deb
+          - name: windows-x86_64
+            os: windows-latest
+            formats: nsis
+          - name: macos-arm64
+            os: macos-latest
+            formats: dmg
+          - name: macos-x86_64
+            os: macos-26-intel
+            formats: dmg
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy --no-self-update
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+
+      - name: Build
+        run: cargo build --release --locked -p kdraft-ui -p kdraft-cli
+
+      # Both programs have to run on this system before anything is
+      # packaged: the command-line tool makes a drawing set and a PDF from
+      # the test board, the editor renders one frame without a window.
+      - name: Smoke test
+        run: |
+          mkdir -p target/smoke
+          bin=target/release
+          "$bin/kdraft" --version
+          "$bin/kdraft" --settings target/smoke/settings.json doc new fixtures/kicad10-minimal.kicad_pcb -o target/smoke/demo.kdraft --force
+          "$bin/kdraft" --settings target/smoke/settings.json export target/smoke/demo.kdraft -o target/smoke/demo.pdf --no-kicad-cli
+          "$bin/kdraft-gui" --settings target/smoke/settings.json --screenshot target/smoke/editor.png --size 900x600 target/smoke/demo.kdraft
+          test -s target/smoke/demo.pdf
+          test -s target/smoke/editor.png
+
+      - name: Install cargo-packager
+        run: cargo install cargo-packager --locked --version "$PACKAGER_VERSION"
+
+      - name: Installer (${{ matrix.formats }})
+        run: cargo packager --release --formats ${{ matrix.formats }}
+
+      # The AppImage tools are downloaded while packaging and need FUSE or
+      # the extract-and-run mode. If this step fails, the .deb and the
+      # archive are still published.
+      - name: AppImage
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: cargo packager --release --formats appimage
+
+      - name: Collect files
+        run: |
+          out=target/dist
+          mkdir -p "$out"
+          shopt -s nullglob
+          for f in target/packages/*.deb target/packages/*.AppImage target/packages/*.exe target/packages/*.dmg; do
+            name=$(basename "$f")
+            # cargo-packager names the files after the main binary.
+            cp "$f" "$out/${name/#kdraft-gui/kdraft}"
+          done
+          # At least one installer has to be there.
+          set -- "$out"/*.deb "$out"/*.exe "$out"/*.dmg
+          if [ "$#" -eq 0 ]; then
+            echo "::error::cargo-packager produced no installer"
+            exit 1
+          fi
+          # Portable archive: the two programs and the notices.
+          portable="kdraft-$VERSION-${{ matrix.name }}"
+          mkdir -p "target/$portable"
+          cp LICENSE NOTICE README.md assets/fonts/OFL-IBM-Plex.txt "target/$portable/"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp target/release/kdraft.exe target/release/kdraft-gui.exe "target/$portable/"
+            (cd target && 7z a -tzip "dist/$portable.zip" "$portable" >/dev/null)
+          else
+            cp target/release/kdraft target/release/kdraft-gui "target/$portable/"
+            tar -C target -czf "$out/$portable.tar.gz" "$portable"
+          fi
+          cd "$out"
+          if command -v sha256sum >/dev/null; then
+            sha256sum * > "SHA256SUMS-${{ matrix.name }}.txt"
+          else
+            shasum -a 256 * > "SHA256SUMS-${{ matrix.name }}.txt"
+          fi
+          ls -l
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kdraft-${{ needs.prepare.outputs.version }}-${{ matrix.name }}
+          path: target/dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach to the draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" target/dist/* --clobber

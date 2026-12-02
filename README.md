@@ -101,6 +101,30 @@ by a person; `docs/PLAN.md` holds the architecture and the roadmap.
 kdraft never writes into your KiCad project: `kicad-cli` runs on a private
 copy of the project files in a cache folder.
 
+## Install
+
+Installers are built by GitHub Actions for every version tag and attached
+to the [releases](https://github.com/mgandler/kdraft/releases):
+
+| System | File | Notes |
+| --- | --- | --- |
+| Windows 10/11, x64 | `...-setup.exe` | Installs for the current user, no administrator rights; `.kdraft` files open in the editor |
+| Linux, x86_64 | `.deb`, `.AppImage` | The `.deb` installs `kdraft-gui` and `kdraft` into `/usr/bin` with a menu entry |
+| macOS 11 or newer | `.dmg` for Apple Silicon (`aarch64`) and Intel (`x64`) | Drag kdraft into Applications |
+| Any of them | `.zip` / `.tar.gz` | Portable: the two programs and the licence files, nothing to install |
+
+Each contains the editor (`kdraft-gui`) and the command-line tool
+(`kdraft`); `SHA256SUMS-*.txt` holds the checksums. KiCad is not included,
+see Requirements.
+
+The installers are not code-signed. Windows SmartScreen shows "Windows
+protected your PC": choose More info, then Run anyway. macOS refuses the
+first start: open System Settings > Privacy & Security and choose Open
+Anyway, or run `xattr -dr com.apple.quarantine /Applications/kdraft.app`.
+The macOS and Linux packages are built and smoke-tested by the pipeline
+but have not been used by a person; opening a `.kdraft` file by
+double-click is not wired up on macOS.
+
 ## Requirements
 
 To build:
@@ -202,6 +226,23 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
+GitHub Actions runs these on every push to `main` and on pull requests
+(`.github/workflows/ci.yml`: Linux and Windows, macOS as information).
+`.github/workflows/release.yml` builds the installers with
+[cargo-packager](https://github.com/crabnebula-dev/cargo-packager) from
+`Packager.toml`: push a tag `vX.Y.Z` that matches the version in
+`Cargo.toml` (and in `Packager.toml`) and the files are attached to a
+draft release; "Run workflow" on the Actions page builds them as
+artifacts without a release. Locally, for the system you are on:
+
+```
+cargo install cargo-packager --locked
+cargo build --release -p kdraft-ui -p kdraft-cli
+cargo packager --release
+```
+
+The application icon is drawn by `scripts/make-icons.py`.
+
 - `scripts/fetch-fixtures.sh` (bash or Git Bash) downloads KiCad's demo
   boards into `fixtures-ext/`; tests that use them skip themselves when
   the folder is absent.
@@ -279,6 +320,8 @@ Linked as Cargo dependencies, not copied. The direct ones:
 | [proptest](https://github.com/proptest-rs/proptest), [tempfile](https://github.com/Stebalien/tempfile), egui_kittest | Tests only | MIT OR Apache-2.0 |
 
 `Cargo.lock` pins the complete dependency tree; `cargo tree` prints it.
+The installers are made with cargo-packager (MIT OR Apache-2.0), on
+Windows with NSIS (zlib/libpng licence); neither becomes part of kdraft.
 
 ### Ideas, no code
 

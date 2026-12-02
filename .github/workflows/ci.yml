@@ -1,0 +1,69 @@
+# Checks every push to main and every pull request: formatting, lints,
+# the test suite on Linux, Windows and macOS.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # The toolchain the code is linted with during development. A newer
+  # clippy knows more lints, and with -D warnings those would turn the
+  # pipeline red without any change to the code; raise this deliberately.
+  LINT_TOOLCHAIN: "1.97.0"
+
+jobs:
+  lint:
+    name: Format, lints, versions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain
+        run: rustup toolchain install "$LINT_TOOLCHAIN" --profile minimal --component rustfmt --component clippy --no-self-update
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo "+$LINT_TOOLCHAIN" fmt --all -- --check
+      - name: Lints
+        run: cargo "+$LINT_TOOLCHAIN" clippy --workspace --all-targets --locked -- -D warnings
+      - name: Packager.toml has the workspace version
+        run: |
+          workspace=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          packager=$(grep -m1 '^version = ' Packager.toml | cut -d'"' -f2)
+          echo "Cargo.toml $workspace, Packager.toml $packager"
+          test -n "$workspace" && test "$workspace" = "$packager"
+
+  test:
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    # kdraft is developed on Linux and used on Windows. It has not been run
+    # on macOS by a person, so a failure there is reported but does not
+    # fail the pipeline.
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            experimental: false
+          - os: windows-latest
+            experimental: false
+          - os: macos-latest
+            experimental: true
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy --no-self-update
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests
+        run: cargo test --workspace --locked
