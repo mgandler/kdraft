@@ -1,18 +1,28 @@
-# Builds the installers and portable archives.
+# Builds the installers and portable archives and puts them on the
+# Releases page, where anyone can download them.
 #
-#   - Push a tag vX.Y.Z (X.Y.Z = the version in Cargo.toml): the files are
-#     attached to a draft release for that tag. Look at it, then publish it.
-#   - "Run workflow" on the Actions page: the same files as workflow
-#     artifacts, without a release.
+#   - Every push to main: the pre-release "Development build" (tag `dev`)
+#     is replaced with the files built from that commit.
+#   - A tag vX.Y.Z (X.Y.Z = the version in Cargo.toml): a release for that
+#     version with the same kinds of files.
+#   - "Run workflow" on the Actions page: the files as workflow artifacts
+#     only, nothing is published.
 #
 # Nothing is code-signed: Windows SmartScreen and macOS Gatekeeper warn on
-# first start (see README, Installing).
+# first start (see README, Install).
 name: Release
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
+
+# A newer push to main replaces a build that is still running; builds of
+# version tags are never cancelled.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 permissions:
   contents: write
@@ -24,7 +34,7 @@ env:
 
 jobs:
   prepare:
-    name: Version and draft release
+    name: Version
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -46,17 +56,6 @@ jobs:
             exit 1
           fi
           echo "version=$workspace" >> "$GITHUB_OUTPUT"
-      - name: Draft release
-        if: github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo "release $GITHUB_REF_NAME exists already; files will be replaced"
-          else
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-              --title "kdraft ${{ steps.version.outputs.version }}" --generate-notes
-          fi
 
   build:
     name: ${{ matrix.name }}
@@ -132,10 +131,14 @@ jobs:
           out=target/dist
           mkdir -p "$out"
           shopt -s nullglob
+          # cargo-packager names the files after the main binary and its own
+          # idea of the architecture; give them one scheme.
+          base="kdraft-$VERSION-${{ matrix.name }}"
           for f in target/packages/*.deb target/packages/*.AppImage target/packages/*.exe target/packages/*.dmg; do
-            name=$(basename "$f")
-            # cargo-packager names the files after the main binary.
-            cp "$f" "$out/${name/#kdraft-gui/kdraft}"
+            case "$f" in
+              *.exe) cp "$f" "$out/$base-setup.exe" ;;
+              *) cp "$f" "$out/$base.${f##*.}" ;;
+            esac
           done
           # At least one installer has to be there.
           set -- "$out"/*.deb "$out"/*.exe "$out"/*.dmg
@@ -144,7 +147,7 @@ jobs:
             exit 1
           fi
           # Portable archive: the two programs and the notices.
-          portable="kdraft-$VERSION-${{ matrix.name }}"
+          portable="$base"
           mkdir -p "target/$portable"
           cp LICENSE NOTICE README.md assets/fonts/OFL-IBM-Plex.txt "target/$portable/"
           if [ "$RUNNER_OS" = "Windows" ]; then
@@ -169,8 +172,82 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Attach to the draft release
+  publish:
+    name: Publish on the Releases page
+    needs: [prepare, build]
+    # Also when one system failed to build: what was built is published,
+    # the run stays red, and the release notes say what is missing.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BUILD_RESULT: ${{ needs.build.result }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: target/dist
+          merge-multiple: true
+      - name: Files
+        run: |
+          ls -l target/dist
+          if ! ls target/dist | grep -Eq '\.(deb|exe|dmg)$'; then
+            echo "::error::no installer was built"
+            exit 1
+          fi
+          cd target/dist
+          cat SHA256SUMS-*.txt > SHA256SUMS.txt
+          rm SHA256SUMS-*.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Notes
+        run: |
+          {
+            if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+              echo "kdraft $VERSION."
+            else
+              echo "Built automatically from commit $GITHUB_SHA on main (version $VERSION in progress). It is replaced with every push; for a fixed version use a numbered release."
+            fi
+            echo
+            echo "| System | Installer | Portable |"
+            echo "| --- | --- | --- |"
+            echo "| Windows 10/11, x64 | \`kdraft-$VERSION-windows-x86_64-setup.exe\` (per user) | \`kdraft-$VERSION-windows-x86_64.zip\` |"
+            echo "| Linux, x86_64 | \`kdraft-$VERSION-linux-x86_64.deb\`, \`.AppImage\` | \`kdraft-$VERSION-linux-x86_64.tar.gz\` |"
+            echo "| macOS 11+, Apple Silicon | \`kdraft-$VERSION-macos-arm64.dmg\` | \`kdraft-$VERSION-macos-arm64.tar.gz\` |"
+            echo "| macOS 11+, Intel | \`kdraft-$VERSION-macos-x86_64.dmg\` | \`kdraft-$VERSION-macos-x86_64.tar.gz\` |"
+            echo
+            echo "Each contains the editor (\`kdraft-gui\`) and the command-line tool (\`kdraft\`). Checksums are in \`SHA256SUMS.txt\`. The files are not code-signed; the README's Install section says what Windows and macOS ask on first start. KiCad is not included."
+            if [ "$BUILD_RESULT" != "success" ]; then
+              echo
+              echo "**Incomplete:** at least one system failed to build in [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID); its files are missing here."
+            fi
+          } > target/notes.md
+          cat target/notes.md
+      - name: Release for the version tag
         if: github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" target/dist/* --clobber
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" target/dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" target/dist/* --verify-tag \
+              --title "kdraft $VERSION" --notes-file target/notes.md --generate-notes
+          fi
+      - name: Development build
+        if: github.ref_type != 'tag'
+        run: |
+          # Move the tag `dev` to this commit, then replace the release.
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/dev" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/dev" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/dev" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          title="Development build ($VERSION, ${GITHUB_SHA:0:7})"
+          if gh release view dev >/dev/null 2>&1; then
+            for asset in $(gh release view dev --json assets --jq '.assets[].name'); do
+              gh release delete-asset dev "$asset" --yes
+            done
+            gh release edit dev --prerelease --latest=false --title "$title" --notes-file target/notes.md
+          else
+            gh release create dev --prerelease --latest=false --title "$title" --notes-file target/notes.md
+          fi
+          gh release upload dev target/dist/* --clobber

@@ -103,18 +103,19 @@ copy of the project files in a cache folder.
 
 ## Install
 
-Installers are built by GitHub Actions for every version tag and attached
-to the [releases](https://github.com/mgandler/kdraft/releases):
+Installers are built by GitHub Actions and published on the
+[Releases page](https://github.com/mgandler/kdraft/releases): numbered
+releases for version tags, and a pre-release **Development build** that
+is replaced with every push to `main`.
 
-| System | File | Notes |
+| System | Installer | Portable |
 | --- | --- | --- |
-| Windows 10/11, x64 | `...-setup.exe` | Installs for the current user, no administrator rights; `.kdraft` files open in the editor |
-| Linux, x86_64 | `.deb`, `.AppImage` | The `.deb` installs `kdraft-gui` and `kdraft` into `/usr/bin` with a menu entry |
-| macOS 11 or newer | `.dmg` for Apple Silicon (`aarch64`) and Intel (`x64`) | Drag kdraft into Applications |
-| Any of them | `.zip` / `.tar.gz` | Portable: the two programs and the licence files, nothing to install |
+| Windows 10/11, x64 | `kdraft-<version>-windows-x86_64-setup.exe`: installs for the current user, no administrator rights; `.kdraft` files open in the editor | `...-windows-x86_64.zip` |
+| Linux, x86_64 | `...-linux-x86_64.deb` (puts `kdraft-gui` and `kdraft` into `/usr/bin`, with a menu entry) or `.AppImage` | `...-linux-x86_64.tar.gz` |
+| macOS 11 or newer | `...-macos-arm64.dmg` (Apple Silicon) or `...-macos-x86_64.dmg` (Intel): drag kdraft into Applications | `...-macos-*.tar.gz` |
 
 Each contains the editor (`kdraft-gui`) and the command-line tool
-(`kdraft`); `SHA256SUMS-*.txt` holds the checksums. KiCad is not included,
+(`kdraft`); `SHA256SUMS.txt` holds the checksums. KiCad is not included,
 see Requirements.
 
 The installers are not code-signed. Windows SmartScreen shows "Windows
@@ -230,10 +231,11 @@ GitHub Actions runs these on every push to `main` and on pull requests
 (`.github/workflows/ci.yml`: Linux and Windows, macOS as information).
 `.github/workflows/release.yml` builds the installers with
 [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) from
-`Packager.toml`: push a tag `vX.Y.Z` that matches the version in
-`Cargo.toml` (and in `Packager.toml`) and the files are attached to a
-draft release; "Run workflow" on the Actions page builds them as
-artifacts without a release. Locally, for the system you are on:
+`Packager.toml` and publishes them: every push to `main` replaces the
+pre-release "Development build" (tag `dev`); a tag `vX.Y.Z` that matches
+the version in `Cargo.toml` (and in `Packager.toml`) creates the release
+for that version; "Run workflow" on the Actions page only builds the
+files as artifacts. Locally, for the system you are on:
 
 ```
 cargo install cargo-packager --locked
