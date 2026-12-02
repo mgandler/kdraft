@@ -14,7 +14,7 @@ kdraft-ui           kdraft-cli
 kdraft-render        kdraft-layout
 kdraft-doc    kdraft-plot
 kdraft-sheet  kdraft-source
-        kdraft-board
+        kdraft-board          kdraft-step
         kdraft-sexpr
 ```
 
@@ -45,7 +45,14 @@ kdraft-sheet  kdraft-source
 - Command presentation (category, icon id, shortcut, variants) is data
   in `kdraft-engine/src/meta.rs`; menus, palette and shortcuts come from
   it. UI strings live in `kdraft-ui/src/strings.rs`.
-- `assets/`: bundled font and KiCad's default sheet (with NOTICE files).
+- `kdraft-step`: STEP models (feature `kernel`: OpenCascade as
+  WebAssembly through occt-wasm/wasmtime), mesh-based and exact hidden
+  lines, model cache, the import worker (`--kdraft-step-worker`). The
+  engine's `models` and `commands_model` use it; feature `step` (on by
+  default in kdraft-ui and kdraft-cli) turns the kernel on. See
+  `docs/STEP.md`.
+- `assets/`: bundled font and KiCad's default sheet (with NOTICE files),
+  `assets/licenses/` OpenCascade's licence and source pointer.
 
 Nothing below `kdraft-ui` may depend on egui. Every user-facing action becomes a
 named command in the engine registry; GUI and CLI call the same code. New
@@ -76,8 +83,11 @@ scripts/fetch-fixtures.sh        # KiCad demos into fixtures-ext/ (git-ignored)
 
 ## Conventions
 
-- Rust 2021, stable toolchain (1.92 or newer, needed by krilla),
-  `#![forbid(unsafe_code)]` in every crate.
+- Rust 2021, stable toolchain (1.95 or newer, needed by occt-wasm; krilla needs 1.92),
+  `#![forbid(unsafe_code)]` in every crate. One reviewed exception:
+  `kdraft-step` denies unsafe code and allows it only in `src/cwasm.rs`,
+  the `Module::deserialize` of the cached STEP kernel (docs/STEP.md).
+  Nothing else may use `unsafe`.
 - Library crates return `Result` with `thiserror` error types; no `unwrap`,
   `expect` or `panic!` outside tests. `anyhow` only in the CLI binary.
 - Lengths are millimetres as `f64` in the board and document models. KiCad's
@@ -94,7 +104,8 @@ scripts/fetch-fixtures.sh        # KiCad demos into fixtures-ext/ (git-ignored)
   script and are never committed.
 - Licence: GPL-3.0-or-later (`LICENSE`, `license` in `workspace.package`).
   Dependencies must be GPL-3.0-compatible, pure Rust (no C toolchain,
-  system libraries or pkg-config). Keep the dependency set small and list
+  system libraries or pkg-config); the exception is wasmtime (feature
+  `step`), which compiles a few C files and needs a C compiler. Keep the dependency set small and list
   every dependency with its licence in `docs/STATUS.md`.
 - Windows is the target platform: everything must build, test and behave
   correctly there (`std::path`, no symlinks, no shell needed for normal use

@@ -7,7 +7,13 @@ rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 
+[features]
+default = []
+# STEP models through the OpenCascade kernel (WebAssembly).
+step = ["kdraft-step/kernel"]
+
 [dependencies]
+kdraft-step.workspace = true
 kdraft-sexpr.workspace = true
 kdraft-board.workspace = true
 kdraft-source.workspace = true
@@ -23,6 +29,7 @@ uuid.workspace = true
 blake3.workspace = true
 
 [dev-dependencies]
+tiny-skia.workspace = true
 proptest.workspace = true
 tempfile.workspace = true
 kdraft-plot = { workspace = true, features = ["test-support"] }

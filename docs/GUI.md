@@ -8,7 +8,7 @@ to 2368774) was run by the user on Windows with a 350-footprint board.
 
 ## Start it on Windows
 
-Needs stable Rust (1.92 or newer) and a GPU driver with OpenGL 2 or newer
+Needs stable Rust (1.95 or newer) and a GPU driver with OpenGL 2 or newer
 (any normal Windows PC). In the kdraft folder:
 
 ```
@@ -277,6 +277,28 @@ a side).
 - 3D models from libraries resolve (verified on Windows); models
   referenced as `${KIPRJMOD}/...` should resolve too (kdraft passes the
   project folder; not yet confirmed).
+
+## Model views (STEP)
+
+File > Open (and the start screen, and drag and drop) takes `.step` and
+`.stp` files: a new document with front, top and right views as a
+projection group, an isometric view and overall dimensions, saved next
+to the model (`part.step` gives `part.kdraft`). In any document, Insert >
+Model view... asks for a STEP file, reads it on a worker and adds a view.
+The first STEP model of an installation prepares the kernel (about half a
+minute in a release build); the status bar shows what the import is
+doing.
+
+The inspector of a model view: Scale; Orientation (front, back, left,
+right, top, bottom, isometric, dimetric, free with turn and tilt); Style
+(Lines; Dashed: visible lines and hidden lines dashed; Shaded; Both: shaded with lines);
+Hidden lines (auto, mesh, exact; the view's label says which one drew
+it); Line widths (visible, hidden); Visible parts, a tree of the assembly
+with a search field and a tick per node ("All" shows everything again).
+Dimension tools snap to projected vertices and edge ends, and to centres
+and quadrants of circles seen along their axis. When a STEP file changes
+on disk the banner says so and the model is read again. See
+`docs/STEP.md`.
 
 ## Callouts
 

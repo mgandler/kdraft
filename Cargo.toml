@@ -4,6 +4,7 @@ members = [
     "crates/kdraft-sexpr",
     "crates/kdraft-board",
     "crates/kdraft-odb",
+    "crates/kdraft-step",
     "crates/kdraft-source",
     "crates/kdraft-sheet",
     "crates/kdraft-doc",
@@ -18,7 +19,7 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.92"
+rust-version = "1.95"
 publish = false
 license = "GPL-3.0-or-later"
 
@@ -26,6 +27,7 @@ license = "GPL-3.0-or-later"
 kdraft-sexpr = { path = "crates/kdraft-sexpr" }
 kdraft-board = { path = "crates/kdraft-board" }
 kdraft-odb = { path = "crates/kdraft-odb" }
+kdraft-step = { path = "crates/kdraft-step" }
 kdraft-source = { path = "crates/kdraft-source" }
 kdraft-doc = { path = "crates/kdraft-doc" }
 kdraft-sheet = { path = "crates/kdraft-sheet" }

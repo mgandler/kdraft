@@ -6,7 +6,7 @@ use crate::geom::{BBox, Point};
 use crate::outline::{EdgeShape, Outline};
 
 /// blake3 hash of the board file bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 pub struct BoardHash(#[serde(serialize_with = "ser_hex")] pub [u8; 32]);
 
 impl BoardHash {
@@ -23,7 +23,7 @@ fn ser_hex<S: serde::Serializer>(v: &[u8; 32], s: S) -> Result<S::Ok, S::Error> 
     s.serialize_str(&BoardHash(*v).to_hex())
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub struct Board {
     /// File format version, e.g. 20241229 (KiCad 9) or 20260206 (KiCad 10).
     pub version: i64,

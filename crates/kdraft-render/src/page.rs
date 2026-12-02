@@ -61,6 +61,14 @@ pub struct SheetContext {
     pub bom: Option<std::sync::Arc<kdraft_board::bom::Bom>>,
     /// KiCad net classes of the board's nets (from the project file).
     pub net_classes: std::sync::Arc<kdraft_doc::netgroup::NetClasses>,
+    /// Draws model views (STEP models); `None`: no models loaded.
+    pub models: Option<std::sync::Arc<dyn ModelDrawer>>,
+}
+
+/// Draws views of kind `model` (the engine's STEP models).
+pub trait ModelDrawer: Send + Sync + std::fmt::Debug {
+    /// The view's content in sheet coordinates, and warnings.
+    fn draw(&self, v: &View, styles: &kdraft_doc::Styles) -> (Vec<Item>, Vec<String>);
 }
 
 /// The BOM to show: the schematic's if exported, else the PCB fallback.
@@ -306,7 +314,7 @@ pub fn render_item(
     (items, warnings)
 }
 
-fn text(s: &str, at: Point, size: f64, h: HAlign, v: VAlign) -> Item {
+pub fn text(s: &str, at: Point, size: f64, h: HAlign, v: VAlign) -> Item {
     Item::Text(TextRun {
         text: s.to_string(),
         at,
@@ -481,6 +489,15 @@ fn render_view(
 ) -> (Vec<Item>, Vec<String>) {
     let mut warnings = Vec::new();
     let map = ViewMap::new(v, bbox);
+    if v.kind == ViewKind::Model {
+        return match &ctx.models {
+            Some(m) => m.draw(v, &doc.styles),
+            None => (
+                Vec::new(),
+                vec!["model view: the STEP model is not loaded".to_string()],
+            ),
+        };
+    }
     if v.kind == ViewKind::Render3d {
         let source = board.origin.is_none();
         return render_3d_view(v, bbox, doc, plot_for, fonts, source);

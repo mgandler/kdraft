@@ -46,6 +46,7 @@ fn anchor_value(a: &Anchor) -> R<Value> {
         Anchor::OutlineVertex(i) => node("outline-vertex", vec![Value::int(*i as i64)]),
         Anchor::FpOrigin(r) => node("fp-origin", vec![Value::str(r)]),
         Anchor::ViewPoint(p) => point_node("view-point", *p)?,
+        Anchor::ViewCircle(p, r) => node("view-circle", vec![num(p.x)?, num(p.y)?, num(*r)?]),
         Anchor::OutlineEdge(i) => node("outline-edge", vec![Value::int(*i as i64)]),
         Anchor::Unknown(v) => v.clone(),
     })
@@ -359,7 +360,9 @@ pub(crate) fn to_value(doc: &Document) -> R<Value> {
     let mut o = vec![node("version", vec![Value::int(i64::from(doc.version))])];
 
     let s = &doc.source;
+    let models_only = s.board.is_empty() && s.extra.iter().any(|v| v.is(crate::modelview::MODEL));
     let mut src = vec![match &s.format {
+        _ if models_only => Value::sym("_"),
         BoardFormat::Kicad => str_node("board", &s.board),
         BoardFormat::Odb { step } => {
             let mut v = vec![Value::str(&s.board)];
@@ -369,6 +372,9 @@ pub(crate) fn to_value(doc: &Document) -> R<Value> {
             node("odb", v)
         }
     }];
+    if models_only {
+        src.clear();
+    }
     push_opt_str(&mut src, "variant", &s.variant);
     push_opt_str(&mut src, "kicad_cli", &s.kicad_cli);
     push_opt_str(&mut src, "board_hash", &s.board_hash);
@@ -503,6 +509,7 @@ fn read_anchor(holder: Node<'_>) -> R<Option<Anchor>> {
         }
         Some("fp-origin") => Anchor::FpOrigin(a.str_at(1)?.into_owned()),
         Some("view-point") => Anchor::ViewPoint(pt(a)?),
+        Some("view-circle") => Anchor::ViewCircle(pt(a)?, a.f64_at(3)?),
         Some("outline-edge") => {
             Anchor::OutlineEdge(usize::try_from(a.i64_at(1)?).unwrap_or(usize::MAX))
         }
@@ -1073,6 +1080,8 @@ pub(crate) fn parse(text: &str) -> R<Document> {
                 s.extra = extra;
                 s.board = match board {
                     Some(b) => b,
+                    // A document of STEP models only.
+                    None if s.extra.iter().any(|v| v.is(crate::modelview::MODEL)) => String::new(),
                     None => {
                         let (line, column) = c.line_col();
                         return Err(DocError::Missing {

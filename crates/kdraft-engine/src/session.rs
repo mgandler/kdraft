@@ -98,6 +98,8 @@ pub struct Session {
     /// User defaults for new pages and items (paper, 3D options); from
     /// the user settings.
     pub defaults: kdraft_source::settings::DocDefaults,
+    /// The document's STEP models, read (not part of the document).
+    pub models: Arc<crate::models::ModelSet>,
 }
 
 impl std::fmt::Debug for Session {
@@ -189,6 +191,7 @@ impl Session {
             renders: Arc::new(Default::default()),
             kicad_available: false,
             defaults: Default::default(),
+            models: Arc::new(Default::default()),
         }
     }
 
@@ -352,6 +355,7 @@ impl Session {
             renders: Arc::clone(&self.renders),
             kicad_available: self.kicad_available,
             defaults: self.defaults.clone(),
+            models: Arc::clone(&self.models),
         }
     }
 
@@ -373,6 +377,7 @@ impl Session {
         let mut s = Session::with_doc(doc, doc_path, fonts);
         let board_path = board_path.or_else(|| s.resolve_board_path());
         s.set_board_path(board_path);
+        s.load_models();
         s.select_first_page();
         Ok(s)
     }
@@ -477,6 +482,43 @@ impl Session {
         Ok(s)
     }
 
+    /// A new document for a STEP model without a board (as `kdraft doc new
+    /// part.step`): one page on the user's paper with KiCad's default
+    /// sheet, front, top and right views as a projection group, an
+    /// isometric view and overall dimensions.
+    pub fn new_for_model(
+        step_path: &Path,
+        doc_path: Option<&Path>,
+        defaults: &kdraft_source::settings::DocDefaults,
+    ) -> R<Session> {
+        let mut choice = kdraft_sheet::SheetChoice::Default;
+        let mut doc_sheet = None;
+        if let Some(f) = defaults.sheet.as_ref().filter(|f| f.is_file()) {
+            choice = kdraft_sheet::SheetChoice::File(f.clone());
+            doc_sheet = Some(f.to_string_lossy().replace('\\', "/"));
+        }
+        let sheet = kdraft_sheet::load(&choice)?;
+        let size = crate::commands::paper(&defaults.paper, defaults.portrait, None, None)
+            .unwrap_or_else(|_| kdraft_doc::PageSize::a3_landscape());
+        let mut doc = Document::new("");
+        doc.sheet = doc_sheet;
+        doc.styles.snap_grid = defaults.snap_grid;
+        let name = step_path
+            .file_stem()
+            .map(|f| f.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        doc.pages.push(kdraft_doc::Page::new(&name, size));
+        let fonts = Arc::new(Fonts::load()?);
+        let mut s = Session::with_doc(doc, doc_path.map(Path::to_path_buf), fonts);
+        s.sheets.push((choice, Arc::new(sheet)));
+        s.defaults = defaults.clone();
+        let id = crate::commands_model::ensure_model(&mut s, step_path)?;
+        crate::commands_model::model_drawing_set(&mut s, &id)?;
+        s.saved_rev = u64::MAX;
+        s.select_first_page();
+        Ok(s)
+    }
+
     /// Opens a `.kdraft` file and its board. A board that fails to load is
     /// reported in [`Session::board_state`], not as an error.
     pub fn open(path: &Path) -> R<Session> {
@@ -484,6 +526,28 @@ impl Session {
             std::fs::read_to_string(path).map_err(|e| EngineError::io("reading", path, e))?;
         let doc = Document::parse(&text)?;
         Session::from_document(doc, Some(path.to_path_buf()), None)
+    }
+
+    /// Reads the document's STEP models (from the cache when unchanged).
+    pub fn load_models(&mut self) {
+        let sources = self.doc.models();
+        if sources.is_empty() && self.models.loaded.is_empty() {
+            return;
+        }
+        self.models = Arc::new(crate::models::ModelSet::load(
+            &sources,
+            &dir_of(self.doc_path.as_deref()),
+        ));
+    }
+
+    /// Paths of the document's STEP files.
+    pub fn model_paths(&self) -> Vec<PathBuf> {
+        let dir = dir_of(self.doc_path.as_deref());
+        self.doc
+            .models()
+            .iter()
+            .map(|m| dir.join(m.file.replace('\\', "/")))
+            .collect()
     }
 
     fn resolve_board_path(&self) -> Option<PathBuf> {
@@ -620,10 +684,16 @@ impl Session {
     // ------------------------------------------------------------ geometry
 
     pub fn bounds_ctx(&self, mode: BoundsMode) -> BoundsCtx<'_> {
+        // A document of STEP models only measures on an empty board.
+        static EMPTY: std::sync::OnceLock<kdraft_board::Board> = std::sync::OnceLock::new();
+        let board = self.board().or_else(|| {
+            (!self.doc.has_board() && !self.doc.models().is_empty())
+                .then(|| EMPTY.get_or_init(kdraft_board::Board::default))
+        });
         BoundsCtx {
             bom: self.bom.as_deref(),
             doc: Some(&self.doc),
-            board: self.board(),
+            board,
             fonts: &self.fonts,
             styles: &self.doc.styles,
             mode,

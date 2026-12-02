@@ -14,6 +14,8 @@ pub enum DialogKind {
     OpenBoard,
     /// An ODB++ job stored as a folder (a folder picker).
     OpenOdbFolder,
+    /// Insert > Model view: a STEP file.
+    ModelFile,
     SaveAs,
     ExportPdf,
     ExportPng,
@@ -39,6 +41,7 @@ impl DialogKind {
             DialogKind::Open => "Open document or board",
             DialogKind::OpenBoard => "New drawing set from a board",
             DialogKind::OpenOdbFolder => "Open ODB++ job folder",
+            DialogKind::ModelFile => "Insert a view of a STEP model",
             DialogKind::SaveAs => "Save document as",
             DialogKind::ExportPdf => "Export PDF",
             DialogKind::ExportPng => "Export PNG",
@@ -57,12 +60,22 @@ impl DialogKind {
         match self {
             DialogKind::Open => &[
                 (
-                    "kdraft documents, KiCad boards and ODB++ jobs",
-                    &["kdraft", "kicad_pcb", "tgz", "gz", "tar", "zip"],
+                    "kdraft documents, KiCad boards, ODB++ jobs and STEP models",
+                    &[
+                        "kdraft",
+                        "kicad_pcb",
+                        "tgz",
+                        "gz",
+                        "tar",
+                        "zip",
+                        "step",
+                        "stp",
+                    ],
                 ),
                 ("kdraft documents", &["kdraft"]),
                 ("KiCad boards", &["kicad_pcb"]),
                 ("ODB++ jobs", &["tgz", "gz", "tar", "zip"]),
+                ("STEP models", &["step", "stp"]),
             ],
             DialogKind::OpenBoard => &[
                 (
@@ -82,6 +95,7 @@ impl DialogKind {
                 &[("KiCad drawing sheets", &["kicad_wks"])]
             }
             DialogKind::KicadCli | DialogKind::OpenOdbFolder => &[],
+            DialogKind::ModelFile => &[("STEP models", &["step", "stp"])],
             DialogKind::KicadTheme | DialogKind::PaletteImport | DialogKind::PaletteExport => {
                 &[("JSON", &["json"])]
             }

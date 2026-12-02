@@ -58,6 +58,7 @@ footprints) with KiCad 10.0.8 on Windows; expect rough edges.
 | Run by a person | Windows with KiCad 10.0.8: the editor, plotted views (they match the board to 0.0000 mm at the pads), schematic BOM, 3D renders |
 | Builds and passes its tests, editor window not tried | Linux |
 | Not tried | macOS; KiCad 9.0.x (`kicad-cli`); board files written by KiCad 9 are parsed and tested |
+| STEP models | Read and drawn here (CLI, exports, headless editor) from six public models and two of kdraft's own; not yet opened by a person |
 | ODB++ jobs | Read and drawn here from two public samples (Valor/PADS, Xpedition rigid-flex) and one KiCad export, compared with the KiCad board; not yet opened by a person in the editor |
 | Units | millimetres only |
 
@@ -95,6 +96,14 @@ by a person; `docs/PLAN.md` holds the architecture and the roadmap.
   Layer views colour them: over the layer's own colour, with the rest in
   grey, or all groups at once, with a net legend on the page; vector
   output in PDF and SVG.
+- **STEP models.** Views of `.step`/`.stp` parts and assemblies:
+  standard, isometric, dimetric and free orientations; visible lines,
+  hidden lines dashed, shaded; parts of an assembly shown or hidden. A
+  STEP file alone becomes a drawing set (front, top and right views as a
+  projection group, isometric view, overall dimensions); model views can
+  also sit next to board views. OpenCascade (compiled to WebAssembly)
+  reads the files; hidden lines come from OpenCascade's exact removal or,
+  for large models, kdraft's own mesh-based removal. See `docs/STEP.md`.
 - **ODB++ jobs.** Instead of a `.kicad_pcb`, a drawing set can be made
   from an ODB++ job (folder, `.tgz`, `.tar`, `.zip`; File > Open,
   File > Open ODB++ job folder): outline, holes and drill table,
@@ -143,10 +152,15 @@ double-click is not wired up on macOS.
 
 To build:
 
-- **Rust** 1.92 or newer, stable toolchain, from <https://rustup.rs>
+- **Rust** 1.95 or newer (occt-wasm needs it; 1.92 builds without the `step` feature), stable toolchain, from <https://rustup.rs>
   (developed with 1.97). On Windows this is the MSVC toolchain; rustup
   asks for the Visual Studio C++ Build Tools if they are missing.
 - **Git**.
+- A **C compiler**: wasmtime, which runs the STEP kernel, compiles a few
+  C files. On Windows the Visual Studio C++ Build Tools that Rust needs
+  anyway; on Linux gcc or clang; on macOS the Xcode command line tools.
+  Building without STEP support (`--no-default-features`, plus `--features
+  glow` for the editor) needs none.
 - A few GB of free disk space for the build folder. No other libraries
   or SDKs: all dependencies are Rust crates that Cargo downloads.
 
@@ -339,6 +353,9 @@ Linked as Cargo dependencies, not copied. The direct ones:
 | [serde, serde_json](https://github.com/serde-rs/serde) 1 | Settings, command arguments | MIT OR Apache-2.0 |
 | [blake3](https://github.com/BLAKE3-team/BLAKE3) 1 | Cache keys, board fingerprints | CC0-1.0 OR Apache-2.0 |
 | [flate2](https://github.com/rust-lang/flate2-rs) 1 (Rust backend, miniz_oxide) | Reading `.tgz`, `.zip` and `.gz` ODB++ jobs | MIT OR Apache-2.0 |
+| [occt-wasm](https://github.com/andymai/occt-wasm) 8.2.1 | STEP import, tessellation, exact hidden lines: Open CASCADE Technology compiled to WebAssembly (OCCT commit a9620f6, see NOTICE and `assets/licenses/`) | wrapper MIT OR Apache-2.0; OCCT LGPL-2.1-only WITH OCCT-exception-1.0; RapidJSON MIT |
+| [wasmtime](https://github.com/bytecodealliance/wasmtime) 48 (Cranelift) | Runs the OpenCascade WebAssembly | Apache-2.0 WITH LLVM-exception |
+| [brotli](https://github.com/dropbox/rust-brotli) 9 | Unpacks the embedded WebAssembly (through occt-wasm) | BSD-3-Clause AND MIT |
 | [i_overlay](https://github.com/iShape-Rust/iOverlay) 9 | Polygon booleans and outline offsets for ODB++ symbols, negative features and layers | MIT OR Apache-2.0 |
 | [uuid](https://github.com/uuid-rs/uuid), [thiserror](https://github.com/dtolnay/thiserror), [anyhow](https://github.com/dtolnay/anyhow) | Identifiers, error types | MIT OR Apache-2.0 |
 | [proptest](https://github.com/proptest-rs/proptest), [tempfile](https://github.com/Stebalien/tempfile), egui_kittest | Tests only | MIT OR Apache-2.0 |

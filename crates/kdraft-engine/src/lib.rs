@@ -9,6 +9,7 @@ mod commands;
 pub mod commands_callout;
 mod commands_geom;
 mod commands_link;
+mod commands_model;
 mod commands_net;
 mod commands_style;
 pub mod enable;
@@ -16,6 +17,7 @@ mod error;
 pub mod layer_pages;
 pub mod links;
 pub mod meta;
+pub mod models;
 pub mod pipeline;
 pub mod registry;
 pub mod session;
@@ -24,6 +26,7 @@ pub mod snap;
 pub use commands::{default_layers, paper, DUPLICATE_OFFSET};
 pub use commands_link::layer_set;
 pub use error::EngineError;
+pub use kdraft_step;
 pub use registry::{ArgSpec, ArgType, CommandKind, CommandSpec, Outcome, Registry};
 pub use session::{relative_board_path, BoardState, Selection, Session};
 
@@ -45,3 +48,5 @@ mod tests_nets;
 mod tests_odb;
 #[cfg(test)]
 mod tests_palette;
+#[cfg(all(test, feature = "step"))]
+mod tests_step;

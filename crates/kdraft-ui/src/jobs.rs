@@ -293,6 +293,15 @@ pub enum IoJob {
         format: pipeline::Format,
     },
     LoadBoard(PathBuf, kdraft_doc::BoardFormat),
+    /// A new document for a STEP model (no board).
+    NewForModel {
+        path: PathBuf,
+        defaults: Box<kdraft_source::settings::DocDefaults>,
+    },
+    /// Reads a STEP model into the cache (the editor then adds it).
+    ImportModel(PathBuf),
+    /// Reads a changed STEP model of the document into the cache.
+    ReloadModel(PathBuf),
     WriteSettings {
         path: PathBuf,
         text: String,
@@ -307,6 +316,8 @@ pub enum IoJob {
 
 pub enum IoOut {
     Opened(Result<Box<Session>, String>),
+    /// A STEP model is in the cache (or why not).
+    ModelImported(PathBuf, Result<(), String>),
     /// An ODB++ job without an obvious board step: the candidates.
     ChooseStep(PathBuf, Vec<String>),
     Saved(Result<(PathBuf, u64), String>),
@@ -326,10 +337,18 @@ pub fn doc_path_for(board: &std::path::Path) -> PathBuf {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let lower = name.to_ascii_lowercase();
-    let stem = [".tar.gz", ".tgz", ".tar", ".zip", ".kicad_pcb"]
-        .iter()
-        .find_map(|e| lower.ends_with(e).then(|| &name[..name.len() - e.len()]))
-        .unwrap_or(&name);
+    let stem = [
+        ".tar.gz",
+        ".tgz",
+        ".tar",
+        ".zip",
+        ".kicad_pcb",
+        ".step",
+        ".stp",
+    ]
+    .iter()
+    .find_map(|e| lower.ends_with(e).then(|| &name[..name.len() - e.len()]))
+    .unwrap_or(&name);
     board.with_file_name(format!("{stem}.kdraft"))
 }
 
@@ -392,6 +411,21 @@ pub fn run_io(j: IoJob) -> IoOut {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(p),
             Err(e) => Err(format!("{}: {e}", p.display())),
         }),
+        IoJob::NewForModel { path, defaults } => {
+            let doc = doc_path_for(&path);
+            IoOut::Opened(
+                Session::new_for_model(&path, Some(&doc), &defaults)
+                    .map(Box::new)
+                    .map_err(|e| format!("{}: {e}", path.display())),
+            )
+        }
+        IoJob::ImportModel(p) | IoJob::ReloadModel(p) => {
+            let r = kdraft_engine::models::step()
+                .import(&p, &mut |_| {})
+                .map(|_| ())
+                .map_err(|e| e.to_string());
+            IoOut::ModelImported(p, r)
+        }
         IoJob::LoadBoard(p, format) => {
             let r = kdraft_source::load_board(&p, &format)
                 .map(Box::new)

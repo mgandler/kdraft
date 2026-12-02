@@ -94,6 +94,7 @@ pub fn resolve_circle(
                 _ => Err(AnchorError::NotCircular(*i)),
             }
         }
+        Anchor::ViewCircle(c, r) => Ok((*c, *r)),
         Anchor::Unknown(_) => Err(AnchorError::Unknown),
         _ => Err(AnchorError::NoRadius),
     }
@@ -133,7 +134,7 @@ pub fn resolve(anchor: &Anchor, board: &Board, holes: &[Hole]) -> Result<Point, 
             .footprint_by_reference(r)
             .map(|f| f.position)
             .ok_or_else(|| AnchorError::NoFootprint(r.clone())),
-        Anchor::ViewPoint(p) => Ok(*p),
+        Anchor::ViewPoint(p) | Anchor::ViewCircle(p, _) => Ok(*p),
         // Arcs and circles: the centre; other edges: the start point.
         Anchor::OutlineEdge(i) => {
             let prim = board

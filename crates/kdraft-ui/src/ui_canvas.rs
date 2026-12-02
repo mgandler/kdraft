@@ -1133,14 +1133,19 @@ impl App {
             return;
         }
         if self.tool.kind.picks_anchors() {
-            if let (Some(board), Some(page)) = (self.s.board_arc(), self.s.current_page().cloned())
-            {
+            if let (Some(board), Some(page)) = (
+                self.s
+                    .board_arc()
+                    .or_else(|| Some(std::sync::Arc::new(kdraft_board::Board::default()))),
+                self.s.current_page().cloned(),
+            ) {
                 let bb = self.s.board_box();
                 let views: Vec<(&kdraft_doc::View, BBox)> = page
                     .views()
                     .map(|v| (v, kdraft_doc::ops::view_bounds(v, bb)))
                     .collect();
-                self.anchors.ensure(self.s.revision(), &board, bb, &views);
+                self.anchors
+                    .ensure(self.s.revision(), &board, bb, &views, &self.s.models);
             }
             self.snapped = self.anchors.nearest(
                 raw,

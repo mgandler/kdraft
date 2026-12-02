@@ -36,6 +36,22 @@ pub fn default_path(env: &dyn Environment) -> Option<PathBuf> {
     Some(base.join("kdraft").join("settings.json"))
 }
 
+/// The user's cache folder for kdraft (the compiled STEP kernel lives
+/// here): `%LOCALAPPDATA%\kdraft\cache` on Windows,
+/// `~/Library/Caches/kdraft` on macOS, `$XDG_CACHE_HOME/kdraft` or
+/// `~/.cache/kdraft` elsewhere.
+pub fn user_cache_dir(env: &dyn Environment) -> Option<PathBuf> {
+    let var = |n: &str| env.var(n).filter(|v| !v.is_empty()).map(PathBuf::from);
+    Some(match env.os() {
+        Os::Windows => var("LOCALAPPDATA")?.join("kdraft").join("cache"),
+        Os::MacOs => var("HOME")?.join("Library/Caches/kdraft"),
+        Os::Linux => var("XDG_CACHE_HOME")
+            .filter(|p| p.is_absolute())
+            .or_else(|| var("HOME").map(|h| h.join(".cache")))?
+            .join("kdraft"),
+    })
+}
+
 /// The settings file to use: `flag`, else `KDRAFT_SETTINGS`, else the
 /// default location.
 pub fn resolve_path(flag: Option<&Path>, env: &dyn Environment) -> Option<PathBuf> {

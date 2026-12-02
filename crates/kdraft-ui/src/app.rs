@@ -154,6 +154,10 @@ pub struct App {
     last_zoom_change: Instant,
     pub pixels_per_point: f64,
     watched: Arc<Mutex<Option<PathBuf>>>,
+    /// The document's STEP files, polled with the board.
+    watched_models: Arc<Mutex<Vec<PathBuf>>>,
+    /// Their last stable stamps.
+    model_watch: std::collections::HashMap<PathBuf, Watch>,
     stamps: Option<Receiver<(PathBuf, Option<Stamp>)>>,
     watch: Watch,
     watch_path: Option<PathBuf>,
@@ -362,16 +366,19 @@ impl App {
         install_fonts(ctx);
         let w = waker(ctx);
         let watched = Arc::new(Mutex::new(None::<PathBuf>));
+        let watched_models = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
         let stamps = watch_files.then(|| {
             let (tx, rx) = channel();
             let watched = Arc::clone(&watched);
+            let models = Arc::clone(&watched_models);
             let w = Arc::clone(&w);
             let _ = std::thread::Builder::new()
                 .name("kdraft-watch".into())
                 .spawn(move || loop {
                     std::thread::sleep(Duration::from_millis(watch::POLL_MS));
                     let p = watched.lock().map(|g| g.clone()).unwrap_or(None);
-                    if let Some(p) = p {
+                    let ms = models.lock().map(|g| g.clone()).unwrap_or_default();
+                    for p in p.into_iter().chain(ms) {
                         let st = watch::stamp(&p);
                         if tx.send((p, st)).is_err() {
                             return;
@@ -434,6 +441,8 @@ impl App {
             last_zoom_change: Instant::now(),
             pixels_per_point: 1.0,
             watched,
+            watched_models,
+            model_watch: Default::default(),
             stamps,
             watch: Watch::default(),
             watch_path: None,
@@ -602,6 +611,14 @@ impl App {
         if let Ok(mut g) = self.watched.lock() {
             *g = bp;
         }
+        let mp = self.s.model_paths();
+        self.model_watch = mp
+            .iter()
+            .map(|p| (p.clone(), Watch::new(watch::stamp(p))))
+            .collect();
+        if let Ok(mut g) = self.watched_models.lock() {
+            *g = mp;
+        }
         if let Some(e) = self.s.board_state().error.clone() {
             self.error(format!("board not loaded: {e}"));
         }
@@ -685,9 +702,49 @@ impl App {
         self.open_step(p, None);
     }
 
+    /// Model views take their drawing-plane box from the model again
+    /// (after a STEP file changed).
+    fn refit_model_views(&mut self) {
+        let ids: Vec<String> = self
+            .s
+            .doc()
+            .pages
+            .iter()
+            .flat_map(|p| p.views())
+            .filter(|v| v.kind == kdraft_doc::ViewKind::Model)
+            .map(|v| v.id.0.clone())
+            .collect();
+        for id in ids {
+            self.cmd("view.set_model", json!({ "ids": [id] }));
+        }
+    }
+
+    /// Insert > Model view: reads the STEP file on a worker (the first
+    /// import can take a minute), then adds the model and a view of it.
+    pub fn insert_model_view(&mut self, p: PathBuf) {
+        self.busy_open = true;
+        self.info(format!("reading {}", p.display()));
+        self.io.submit("model", IoJob::ImportModel(p));
+    }
+
     /// Opens a document, or a board source for a new drawing set; `step`
     /// is the ODB++ step the user chose in the step dialog.
     pub fn open_step(&mut self, p: PathBuf, step: Option<String>) {
+        if kdraft_engine::models::is_step_file(&p) {
+            self.busy_open = true;
+            self.info(format!(
+                "opening {} (the first STEP model prepares the kernel: about a minute)",
+                p.display()
+            ));
+            self.io.submit(
+                "open",
+                IoJob::NewForModel {
+                    path: p,
+                    defaults: Box::new(self.user.documents()),
+                },
+            );
+            return;
+        }
         let is_board = p
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("kicad_pcb"))
@@ -773,6 +830,32 @@ impl App {
                 IoOut::Opened(Err(e)) => {
                     self.busy_open = false;
                     self.error(format!("open: {e}"));
+                }
+                IoOut::ModelImported(p, r) if self.s.model_paths().contains(&p) => {
+                    // A model of the document changed and is read again.
+                    match r {
+                        Ok(()) => {
+                            self.s.load_models();
+                            self.refit_model_views();
+                            self.plots_gen += 1;
+                            self.info(format!("reloaded {}", p.display()));
+                        }
+                        Err(e) => self.error(format!("STEP: {e}")),
+                    }
+                }
+                IoOut::ModelImported(p, r) => {
+                    self.busy_open = false;
+                    match r {
+                        Ok(()) => {
+                            let o =
+                                self.cmd("model.add", json!({ "path": p.display().to_string() }));
+                            if o {
+                                let id = self.s.doc().models().last().map(|m| m.id.clone());
+                                self.cmd("item.add_model_view", json!({ "model": id }));
+                            }
+                        }
+                        Err(e) => self.error(format!("STEP: {e}")),
+                    }
                 }
                 IoOut::ChooseStep(p, steps) => {
                     self.busy_open = false;
@@ -922,6 +1005,16 @@ impl App {
                 if Some(&p) == self.watch_path.as_ref() && self.watch.observe(st) {
                     let f = self.s.board_state().format.clone();
                     self.io.submit("board", IoJob::LoadBoard(p, f));
+                } else if self.model_watch.get_mut(&p).is_some_and(|w| w.observe(st)) {
+                    // A STEP file changed: import it on a worker, then
+                    // read the models again (from the cache) and redraw.
+                    self.banner = Some(format!(
+                        "STEP model changed on disk: {}",
+                        p.file_name()
+                            .map(|f| f.to_string_lossy().into_owned())
+                            .unwrap_or_default()
+                    ));
+                    self.io.submit("model", IoJob::ReloadModel(p));
                 }
             }
         }
@@ -1069,7 +1162,7 @@ impl App {
         if self.inputs_for.map(|(r, _)| r) != Some(self.s.revision()) {
             self.prune_vanished();
         }
-        if self.s.board().is_none() {
+        if self.s.board().is_none() && self.s.doc().models().is_empty() {
             self.inputs = None;
             return;
         }
@@ -1285,7 +1378,14 @@ impl App {
     /// Display list of a live item from the current document, cached per
     /// revision, board and render inputs.
     pub fn live_items(&self, it: &Item) -> Vec<kdraft_render::dl::Item> {
-        let (Some(board), Some(id)) = (self.s.board(), it.id()) else {
+        // Documents of STEP models only draw on an empty board.
+        static EMPTY: std::sync::OnceLock<kdraft_board::Board> = std::sync::OnceLock::new();
+        let board = match self.s.board() {
+            Some(b) => b,
+            None if !self.s.doc().models().is_empty() => EMPTY.get_or_init(Default::default),
+            None => return Vec::new(),
+        };
+        let Some(id) = it.id() else {
             return Vec::new();
         };
         let key = (self.s.revision(), Some(board.hash.0), self.inputs_gen);
@@ -1402,6 +1502,9 @@ impl App {
 
     pub fn jobs_status(&self) -> String {
         let n = self.render.busy() + self.io.busy() + self.cli.busy() + self.checker.busy();
+        if let Some(p) = kdraft_engine::models::progress().filter(|_| n > 0) {
+            return p;
+        }
         if n == 0 {
             "idle".to_string()
         } else {

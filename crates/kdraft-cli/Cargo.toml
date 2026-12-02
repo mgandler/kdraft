@@ -11,6 +11,11 @@ license.workspace = true
 name = "kdraft"
 path = "src/main.rs"
 
+[features]
+default = ["step"]
+# STEP models (OpenCascade compiled to WebAssembly, run with wasmtime).
+step = ["kdraft-engine/step"]
+
 [dependencies]
 kdraft-sexpr.workspace = true
 kdraft-board.workspace = true

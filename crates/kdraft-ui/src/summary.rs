@@ -70,6 +70,7 @@ pub fn anchor_label(a: &kdraft_doc::Anchor) -> String {
         A::OutlineEdge(i) => format!("outline edge {i}"),
         A::FpOrigin(r) => format!("origin {r}"),
         A::ViewPoint(p) => format!("point {:.2}, {:.2}", p.x, p.y),
+        A::ViewCircle(_, r) => format!("circle r {r:.3}"),
         A::Unknown(_) => "unknown anchor".into(),
     }
 }

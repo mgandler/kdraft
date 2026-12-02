@@ -9,6 +9,7 @@ mod io;
 pub mod layers;
 pub mod link;
 mod model;
+pub mod modelview;
 pub mod netgroup;
 pub mod ops;
 pub mod palette;

@@ -36,6 +36,12 @@ jobs:
         run: cargo "+$LINT_TOOLCHAIN" fmt --all -- --check
       - name: Lints
         run: cargo "+$LINT_TOOLCHAIN" clippy --workspace --all-targets --locked -- -D warnings
+      # Without STEP support (feature `step` off) everything must still
+      # build, and a STEP file must be refused with a reason.
+      - name: Without the STEP kernel
+        run: |
+          cargo "+$LINT_TOOLCHAIN" clippy -p kdraft-cli -p kdraft-ui --no-default-features --features kdraft-ui/glow --all-targets --locked -- -D warnings
+          cargo "+$LINT_TOOLCHAIN" test -p kdraft-step --locked
       - name: Packager.toml has the workspace version
         run: |
           workspace=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
@@ -65,5 +71,7 @@ jobs:
       - name: Toolchain
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy --no-self-update
       - uses: Swatinem/rust-cache@v2
+      # STEP support compiles wasmtime, which needs a C compiler; every
+      # runner image has one (MSVC, gcc, clang).
       - name: Tests
         run: cargo test --workspace --locked

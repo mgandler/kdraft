@@ -63,6 +63,7 @@ pub(crate) fn register(r: &mut Registry) {
     crate::commands_geom::register(r);
     crate::commands_link::register(r);
     crate::commands_net::register(r);
+    crate::commands_model::register(r);
     register_dimensions(r);
     register_notes(r);
     r.add(
@@ -2379,9 +2380,12 @@ pub(crate) fn anchor_arg(text: &str) -> R<kdraft_doc::Anchor> {
 }
 
 fn add_dimension(s: &mut Session, pi: usize, mut d: kdraft_doc::Dimension) -> R<Outcome> {
-    let board = s
-        .board_arc()
-        .ok_or_else(|| EngineError::invalid("no board loaded"))?;
+    // Dimensions in model views resolve without a board.
+    let board = match s.board_arc() {
+        Some(b) => b,
+        None if !s.doc().models().is_empty() => std::sync::Arc::new(kdraft_board::Board::default()),
+        None => return Err(EngineError::invalid("no board loaded")),
+    };
     let holes = board.holes();
     d.last = kdraft_doc::anchor::dimension_positions(&d, &board, &holes)
         .map_err(|e| EngineError::invalid(format!("anchor does not resolve: {e}")))?;

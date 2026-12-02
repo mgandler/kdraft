@@ -3,6 +3,21 @@ Copyright (C) the kdraft authors. Licensed under GPL-3.0-or-later (see LICENSE).
 
 Third-party material in this repository:
 
+- Open CASCADE Technology (OCCT), compiled to WebAssembly and embedded in
+  kdraft's programs through the crate occt-wasm 8.2.1
+  (https://github.com/andymai/occt-wasm, release tag crate-v8.2.1, OCCT
+  commit a9620f61e167ebaef90a15d61d25ebe00a6a8720 of
+  https://github.com/andymai/OCCT). This software uses facilities of the
+  Open CASCADE Technology software. OCCT is licensed under the GNU Lesser
+  General Public License version 2.1 with the Open CASCADE exception
+  version 1.0 (assets/licenses/OCCT-LGPL-2.1.txt,
+  assets/licenses/OCCT-LGPL-EXCEPTION.txt). How to rebuild the
+  WebAssembly from that source, which is how the LGPL component can be
+  replaced: assets/licenses/occt-wasm-SOURCE.txt. The occt-wasm wrapper
+  code is MIT OR Apache-2.0; RapidJSON inside the WebAssembly is MIT
+  (assets/licenses/RapidJSON-MIT.txt). wasmtime, which runs it, is
+  Apache-2.0 WITH LLVM-exception.
+
 - assets/fonts: IBM Plex Sans (SIL Open Font License 1.1); see assets/ NOTICE files.
 - assets/sheets: KiCad's default drawing sheet; see assets/ NOTICE files.
 - crates/kdraft-doc/src/palette.rs: the board layer colours of KiCad's

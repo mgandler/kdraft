@@ -751,6 +751,50 @@ fixture runner, so plots and the 3D picture are recorded/stand-in data).
   only pads for jobs (tracks, vias and fills are not told apart in
   features), so those columns read 0.
 
+## STEP models (2026-12-02)
+
+Views of STEP parts and assemblies through OpenCascade compiled to
+WebAssembly (`kdraft-step`, see docs/STEP.md): import with the assembly
+tree, mesh-based and exact hidden lines, model views in documents with or
+without a board, `kdraft doc new part.step`, `kdraft inspect part.step`,
+editor support (Open, Insert > Model view, inspector, snapping, reload).
+
+Measured here, release build of `kdraft` (Linux, 2 cores; one run each),
+cache cleared first (`/home/claude/tools/step-bench.sh`, outside the
+repository). "Views" is `kdraft export` of the four-view drawing set
+(front, top, right, isometric) at 50 dpi, the method chosen
+automatically:
+
+| File | Size | Parts / triangles / edges | Import | 4 views, first | 4 views, from cache | Method |
+| --- | --- | --- | --- | --- | --- | --- |
+| first use: kernel compile + plate fixture | | | 27.6 s | | | |
+| plate fixture, module cached | 19 KB | 1 | 0.35 s (process start included) | | | |
+| as1-oc-214 | 0.4 MB | 18 / 6.6k / 354 | 0.7 s | 6.6 s | 0.02 s | exact |
+| Ventilator | 2.2 MB | 1 / 19k / 790 | 3.5 s | 18.6 s | 0.02 s | exact |
+| 11752 | 1.6 MB | 1 / 77k / 1741 | 4.5 s | 31.6 s | 0.03 s | exact |
+| KR600_R2830-4 | 13 MB | 1 / 158k / 9327 | 19.3 s | 1.2 s | 0.06 s | mesh |
+| RC_Buggy_2_front_suspension | 15 MB | 211 / 1.15M / 24614 | 54.5 s | 10.0 s | 0.2 s | mesh |
+| ESP32-PoE-ISO (KiCad export, 30 MB) | 29 MB | 124 / 161k / 18981 | 19.0 s | 1.7 s | 0.11 s | mesh |
+
+So the line views of the 30 MB KiCad board take well under the 20 s
+target per view the first time and are immediate from the cache. The
+905-part assembly of the earlier kernel study is not among the files
+here; the largest assembly measured is the 211-part suspension (1.15
+million triangles). Not measured: the editor's frame times with a model
+view (the views are drawn on the render worker like any other view and
+arrive as textures, see the ODB++ frame times above), the editor's child
+process start on Windows, memory use (the kernel is capped at 3 GB).
+The release build of `kdraft` alone took 12.5 min from a clean target
+folder here; the binary is 43 MB.
+
+Verified: kdraft-step's tests (import, tree, names, colours, inch
+units, cache round trip, mesh versus exact removal on four orientations
+of two fixtures), engine tests (drawing set, links, dimensions, SVG with
+dashed hidden lines and arcs as curves, shaded picture, commands),
+exports looked at (/home/claude/kdraft-samples/step/). Needs the user's
+Windows: the editor with a real model, the worker process and the cache
+folder under `%LOCALAPPDATA%`, the native file dialog.
+
 ## Net groups and coloured copper (2026-12-02)
 
 Net groups belong to the document: name, colour, description, members by
@@ -1264,6 +1308,17 @@ Marked `UNVERIFIED:` in the code where it applies.
 
 ## Dependencies
 
+STEP support (feature `step`, 2026-12-02) adds occt-wasm 8.2.1
+((MIT OR Apache-2.0) AND LGPL-2.1-only WITH OCCT-exception-1.0), wasmtime
+48 and Cranelift (Apache-2.0 WITH LLVM-exception), brotli (BSD-3-Clause
+AND MIT) and 81 further crates under MIT OR Apache-2.0, Apache-2.0,
+BSD-3-Clause, `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT`
+(wasm-encoder, wasmparser ...), `GPL-2.0-only OR BSD-3-Clause` (ittapi,
+used under BSD-3-Clause), mach2 on macOS (BSD-2-Clause OR MIT OR
+Apache-2.0); all GPL-3.0 compatible. wasmtime compiles a few C files (a C
+compiler is needed). OpenCascade's licence texts and the pointer to its
+source are in assets/licenses/ and shipped with the installers.
+
 All pure Rust and GPL-3.0-compatible.
 
 New in the UI pass:
@@ -1357,6 +1412,11 @@ in PDFs):
 All pure Rust, no build scripts.
 
 ## Known gaps
+
+- STEP: dimensions in model views are bound to drawing-plane points, not
+  model features; no callouts to assembly nodes and no parts list yet;
+  shaded pictures of rotated views are not rotated; the exact hidden-line
+  path takes 5-8 s per view on single parts with 1000-2000 edges.
 
 - KiCad 9.0.x never run; kicad-cli 10.0.8 run on two boards only; nothing
   of M3 run with a real kicad-cli (fab-text hiding in plots, BOM export).

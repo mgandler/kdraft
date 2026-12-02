@@ -15,7 +15,9 @@ path = "src/main.rs"
 path = "src/lib.rs"
 
 [features]
-default = ["glow"]
+default = ["glow", "step"]
+# STEP models (OpenCascade compiled to WebAssembly, run with wasmtime).
+step = ["kdraft-engine/step"]
 # OpenGL renderer (eframe's default): light, works on any Windows PC with a
 # GPU driver.
 glow = ["eframe/glow"]

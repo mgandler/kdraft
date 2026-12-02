@@ -18,6 +18,8 @@ pub enum AppAct {
     Open,
     OpenBoard,
     OpenOdbFolder,
+    /// Insert > Model view...: a STEP file, then a view of it.
+    InsertModelView,
     Save,
     SaveAs,
     ExportPdf,
@@ -516,6 +518,15 @@ const APP: &[AppDef] = {
             None,
         ),
         (
+            A::InsertModelView,
+            "app.insert_model_view",
+            "Model view…",
+            "A view of a STEP model (.step, .stp): choose the file",
+            Insert,
+            Some(Icon::View3d),
+            None,
+        ),
+        (
             A::Settings,
             "app.settings",
             "Settings…",
@@ -836,6 +847,7 @@ impl Catalogue {
                 "tool.view_fab",
                 "tool.view_assembly",
                 "tool.view_drill",
+                "app.insert_model_view",
                 "-",
                 "tool.table_drill",
                 "tool.table_stackup",

@@ -40,7 +40,7 @@ icons = [
     "assets/icons/kdraft.ico",
 ]
 # Notices that have to travel with the binaries.
-resources = ["LICENSE", "NOTICE", "README.md", "assets/fonts/OFL-IBM-Plex.txt"]
+resources = ["LICENSE", "NOTICE", "README.md", "assets/fonts/OFL-IBM-Plex.txt", "assets/licenses/OCCT-LGPL-2.1.txt", "assets/licenses/OCCT-LGPL-EXCEPTION.txt", "assets/licenses/occt-wasm-SOURCE.txt", "assets/licenses/RapidJSON-MIT.txt"]
 
 [[file-associations]]
 extensions = ["kdraft"]

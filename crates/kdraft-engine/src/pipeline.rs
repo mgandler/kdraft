@@ -269,6 +269,11 @@ pub fn set_cache_root(root: Option<PathBuf>) {
     }
 }
 
+/// The shared cache folder, when one is set.
+pub fn cache_root() -> Option<PathBuf> {
+    CACHE_ROOT.read().ok().and_then(|g| g.clone())
+}
+
 /// Cache folder for a document: the shared one when set, else
 /// `<doc dir>/.kdraft-cache`.
 pub fn cache_dir(doc_path: Option<&Path>) -> PathBuf {
@@ -357,7 +362,13 @@ fn project_vars(s: &Session) -> BTreeMap<String, String> {
 
 /// Sheet text context for a session (`${KICAD_VERSION}` from `kicad`).
 pub fn sheet_context(s: &Session, kicad: Option<&KicadCli>) -> SheetContext {
-    let bp = s.board_state().path.clone().unwrap_or_default();
+    // A document of models only is named after its first model.
+    let bp = s
+        .board_state()
+        .path
+        .clone()
+        .or_else(|| s.model_paths().into_iter().next())
+        .unwrap_or_default();
     SheetContext {
         file_name: bp.file_name().map(|f| f.to_string_lossy().into_owned()),
         project_name: bp.file_stem().map(|f| f.to_string_lossy().into_owned()),
@@ -368,6 +379,11 @@ pub fn sheet_context(s: &Session, kicad: Option<&KicadCli>) -> SheetContext {
         project_vars: project_vars(s),
         bom: s.schematic_bom(),
         net_classes: s.net_classes(),
+        models: (!s.models.loaded.is_empty() || !s.models.errors.is_empty()).then(|| {
+            Arc::new(crate::models::Drawer {
+                set: Arc::clone(&s.models),
+            }) as Arc<dyn kdraft_render::page::ModelDrawer>
+        }),
     }
 }
 
@@ -657,14 +673,19 @@ impl RenderInputs {
         s: &mut Session,
         kicad: Option<&KicadCli>,
     ) -> R<(RenderInputs, Vec<String>)> {
-        let board = s.board_arc().ok_or_else(|| {
-            EngineError::invalid(
-                s.board_state()
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| "no board loaded".into()),
-            )
-        })?;
+        // A document of STEP models only draws on an empty board.
+        let models_only = !s.doc().has_board() && !s.doc().models().is_empty();
+        let board = s
+            .board_arc()
+            .or_else(|| models_only.then(|| Arc::new(Board::default())))
+            .ok_or_else(|| {
+                EngineError::invalid(
+                    s.board_state()
+                        .error
+                        .clone()
+                        .unwrap_or_else(|| "no board loaded".into()),
+                )
+            })?;
         let (sheets, notes) = page_sheets(s);
         let n = sheets.len();
         Ok((

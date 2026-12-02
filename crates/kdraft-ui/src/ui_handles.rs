@@ -111,13 +111,19 @@ impl App {
 
     fn snap_point(&mut self, raw: Point, anchors_only: bool) -> Point {
         let mm_per_px = 1.0 / self.camera.zoom.max(1e-9);
-        if let (Some(board), Some(page)) = (self.s.board_arc(), self.s.current_page().cloned()) {
+        if let (Some(board), Some(page)) = (
+            self.s
+                .board_arc()
+                .or_else(|| Some(std::sync::Arc::new(kdraft_board::Board::default()))),
+            self.s.current_page().cloned(),
+        ) {
             let bb = self.s.board_box();
             let views: Vec<(&kdraft_doc::View, kdraft_board::geom::BBox)> = page
                 .views()
                 .map(|v| (v, kdraft_doc::ops::view_bounds(v, bb)))
                 .collect();
-            self.anchors.ensure(self.s.revision(), &board, bb, &views);
+            self.anchors
+                .ensure(self.s.revision(), &board, bb, &views, &self.s.models);
         }
         self.snapped = if self.snap || anchors_only {
             self.anchors.nearest(raw, ANCHOR_PX * mm_per_px, false)

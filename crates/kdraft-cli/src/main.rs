@@ -3,6 +3,7 @@
 mod export;
 mod report;
 mod settings_cmd;
+mod step_cmd;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -351,6 +352,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         Command::Settings(c) => settings_cmd::run(c),
         Command::Kicad(c) => settings_cmd::kicad(c),
+        Command::Inspect { board, json, .. } if kdraft_engine::models::is_step_file(&board) => {
+            step_cmd::inspect(&board, json)
+        }
         Command::Inspect {
             board,
             json,
@@ -498,6 +502,22 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }) => {
             if output.exists() && !force {
                 anyhow::bail!("{} exists; use --force to overwrite", output.display());
+            }
+            if kdraft_engine::models::is_step_file(&board) {
+                let user = settings_cmd::get();
+                let mut s =
+                    kdraft_engine::Session::new_for_model(&board, Some(&output), &user.documents())
+                        .with_context(|| format!("creating a document for {}", board.display()))?;
+                kdraft_engine::Registry::new()
+                    .execute(&mut s, "document.save", serde_json::json!({}))
+                    .with_context(|| format!("writing {}", output.display()))?;
+                println!(
+                    "wrote {} ({} page, model views of {})",
+                    output.display(),
+                    s.doc().pages.len(),
+                    board.display()
+                );
+                return Ok(ExitCode::SUCCESS);
             }
             let format = format_of(&board, step.as_deref());
             if step.is_some() && !format.is_odb() {
@@ -794,6 +814,10 @@ fn cmd_run(file: &Path, names: &[String], output: Option<&Path>) -> Result<ExitC
 }
 
 fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(code) = kdraft_engine::kdraft_step::worker_main(&args) {
+        return ExitCode::from(u8::try_from(code).unwrap_or(2));
+    }
     let cli = Cli::parse();
     match run(cli) {
         Ok(code) => code,

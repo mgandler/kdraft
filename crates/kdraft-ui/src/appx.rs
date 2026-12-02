@@ -79,6 +79,7 @@ impl App {
                     | A::DocStyles
                     | A::ToggleTheme => true,
                     // Without a selection the pick asks for the item first.
+                    A::InsertModelView => has_doc,
                     A::LinkPick => has_doc,
                     A::LayerPages => self.s.board().is_some(),
                     A::RenumberCallouts => self
@@ -110,6 +111,8 @@ impl App {
                         | ToolKind::Polyline
                         | ToolKind::Circle,
                     ) => has_doc,
+                    // Dimensions in model views need no board.
+                    A::Tool(k) if k.picks_anchors() && !self.s.doc().models().is_empty() => has_doc,
                     A::Tool(_) => has_doc && self.s.board().is_some(),
                     _ => has_doc,
                 }
@@ -147,6 +150,7 @@ impl App {
             A::Open => self.ask(DialogKind::Open),
             A::OpenBoard => self.ask(DialogKind::OpenBoard),
             A::OpenOdbFolder => self.ask(DialogKind::OpenOdbFolder),
+            A::InsertModelView => self.ask(DialogKind::ModelFile),
             A::Save => self.run(UiAction::Save),
             A::SaveAs => self.ask(DialogKind::SaveAs),
             A::ExportPdf => self.ask(DialogKind::ExportPdf),
@@ -295,6 +299,7 @@ impl App {
             DialogKind::Open
             | DialogKind::OpenBoard
             | DialogKind::OpenOdbFolder
+            | DialogKind::ModelFile
             | DialogKind::ChooseSheet => doc
                 .clone()
                 .or_else(|| self.settings.recent.first().cloned()),
@@ -313,6 +318,7 @@ impl App {
                 DialogKind::Open
                 | DialogKind::OpenBoard
                 | DialogKind::OpenOdbFolder
+                | DialogKind::ModelFile
                 | DialogKind::ChooseSheet
                 | DialogKind::KicadCli
                 | DialogKind::KicadTheme
@@ -331,6 +337,7 @@ impl App {
             DialogKind::Open | DialogKind::OpenBoard | DialogKind::OpenOdbFolder => {
                 self.run(UiAction::OpenPath(p))
             }
+            DialogKind::ModelFile => self.insert_model_view(p),
             DialogKind::SaveAs => {
                 let p = if p.extension().is_none() {
                     p.with_extension("kdraft")

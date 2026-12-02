@@ -278,6 +278,12 @@ fn bench_panzoom(app: &mut App, sh: &mut kdraft_ui::shot::Shooter, n: usize) {
 }
 
 fn main() -> anyhow::Result<()> {
+    // STEP imports run in a child process of this program.
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(code) = kdraft_engine::kdraft_step::worker_main(&args) {
+        std::process::exit(code);
+    }
+    kdraft_engine::models::set_worker(std::env::current_exe().ok());
     if std::env::args().any(|a| a == "--shortcuts-md") {
         print!(
             "{}",

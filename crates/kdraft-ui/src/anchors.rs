@@ -123,6 +123,86 @@ impl ViewAnchors {
         }
     }
 
+    /// Anchors of a model view: projected vertices and edge ends, and
+    /// for circles seen along their axis the centre and the four
+    /// quadrant points. All are points of the drawing plane, so
+    /// dimensions between them give true lengths where the feature lies
+    /// parallel to the view.
+    pub fn build_model(view: &View, models: &kdraft_engine::models::ModelSet) -> ViewAnchors {
+        let mut cands = Vec::new();
+        if let (Some((l, _, nodes)), Some(map)) = (models.view_of(view), models.transform(view)) {
+            let proj = map.proj;
+            let w = proj.basis[2];
+            let mut push = |xy: [f64; 2], label: String, radius: Option<f64>, rank: u8| {
+                let p = kdraft_engine::models::SheetMap::plane(xy);
+                let anchor = match radius {
+                    Some(r) => Anchor::ViewCircle(p, r / map.map.scale),
+                    None => Anchor::ViewPoint(p),
+                };
+                cands.push(Cand {
+                    anchor,
+                    at: map.to_sheet(xy),
+                    label,
+                    radius,
+                    rank,
+                });
+            };
+            for n in &nodes {
+                let Some(part) = l.model.nodes[*n].part.and_then(|p| l.model.parts.get(p)) else {
+                    continue;
+                };
+                for v in &part.vertices {
+                    push(proj.project(*v).0, "vertex".into(), None, 1);
+                }
+                for e in &part.edges {
+                    if let kdraft_engine::kdraft_step::model::Curve::Circle {
+                        center,
+                        axis,
+                        radius,
+                        ..
+                    } = &e.curve
+                    {
+                        let a = kdraft_engine::kdraft_step::model::dot(
+                            kdraft_engine::kdraft_step::model::norm(*axis),
+                            w,
+                        );
+                        if a.abs() > 1.0 - 1e-6 {
+                            let c = proj.project(*center).0;
+                            push(
+                                c,
+                                format!("circle centre, r {radius:.3}"),
+                                Some(radius * map.map.scale),
+                                0,
+                            );
+                            for (dx, dy) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
+                                push(
+                                    [c[0] + dx * radius, c[1] + dy * radius],
+                                    "quadrant".into(),
+                                    None,
+                                    2,
+                                );
+                            }
+                            continue;
+                        }
+                    }
+                    if let (Some(a), Some(b)) = (e.points.first(), e.points.last()) {
+                        push(proj.project(*a).0, "edge end".into(), None, 1);
+                        push(proj.project(*b).0, "edge end".into(), None, 1);
+                    }
+                }
+            }
+        }
+        let mut grid = BoxGrid::new(CELL);
+        for c in &cands {
+            grid.insert(BBox::from_point(c.at));
+        }
+        ViewAnchors {
+            view: view.id.clone(),
+            cands,
+            grid,
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.cands.len()
     }
@@ -192,14 +272,28 @@ pub struct AnchorCache {
 impl AnchorCache {
     /// Ensures the index matches the document revision `rev` and board
     /// hash; `views` are the page's views with their sheet boxes.
-    pub fn ensure(&mut self, rev: u64, board: &Board, board_box: BBox, views: &[(&View, BBox)]) {
+    pub fn ensure(
+        &mut self,
+        rev: u64,
+        board: &Board,
+        board_box: BBox,
+        views: &[(&View, BBox)],
+        models: &kdraft_engine::models::ModelSet,
+    ) {
         let key = (rev, board.hash.0);
         if self.key == Some(key) {
             return;
         }
         self.views = views
             .iter()
-            .map(|(v, b)| (ViewAnchors::build(v, board, board_box), *b))
+            .map(|(v, b)| {
+                let a = if v.kind == ViewKind::Model {
+                    ViewAnchors::build_model(v, models)
+                } else {
+                    ViewAnchors::build(v, board, board_box)
+                };
+                (a, *b)
+            })
             .collect();
         self.key = Some(key);
     }

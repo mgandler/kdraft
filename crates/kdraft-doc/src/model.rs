@@ -405,6 +405,7 @@ symbol_enum!(ViewKind {
     Detail = "detail",
     Layer = "layer",
     Render3d = "render3d",
+    Model = "model",
 });
 
 symbol_enum!(TableKind {
@@ -662,6 +663,9 @@ pub enum Anchor {
     FpOrigin(String),
     /// `(view-point x y)`: unbound point in board coordinates.
     ViewPoint(Point),
+    /// `(view-circle x y r)`: a circle in a view's plane (model views:
+    /// circles seen along their axis).
+    ViewCircle(Point, f64),
     /// `(outline-edge N)`: primitive N of the board outline (for arcs and
     /// circles: their centre and radius).
     OutlineEdge(usize),

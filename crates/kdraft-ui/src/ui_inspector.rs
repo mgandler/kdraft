@@ -678,6 +678,197 @@ impl App {
 
     // ------------------------------------------------------------ view
 
+    /// Model views: orientation, style, hidden-line method, line widths
+    /// and the assembly nodes shown (a searchable tree).
+    fn model_view_section(&mut self, ui: &mut egui::Ui, v: &kdraft_doc::View) {
+        let Some(mv) = v.model_view() else { return };
+        let id = v.id.0.clone();
+        if self.section(ui, "modelview", "Model view") {
+            ui.horizontal(|ui| {
+                Self::label_row(ui, "Orientation");
+                let o = kdraft_doc::modelview::ORIENTATIONS;
+                if let Some(k) = w::dropdown(ui, "mv-orient", &mv.orientation, &o, 150.0) {
+                    self.cmd(
+                        "view.set_model",
+                        json!({ "ids": [id], "orientation": o[k] }),
+                    );
+                }
+            });
+            if mv.orientation == "free" {
+                ui.horizontal(|ui| {
+                    Self::label_row(ui, "Turn / tilt");
+                    self.num(
+                        ui,
+                        "mv-az",
+                        Lead::Letter("A"),
+                        Some(mv.azimuth),
+                        "°",
+                        (15.0, 1.0),
+                        74.0,
+                        "view.set_model",
+                        &|x| json!({ "azimuth": x }),
+                    );
+                    self.num(
+                        ui,
+                        "mv-el",
+                        Lead::Letter("E"),
+                        Some(mv.elevation),
+                        "°",
+                        (15.0, 1.0),
+                        74.0,
+                        "view.set_model",
+                        &|x| json!({ "elevation": x }),
+                    );
+                });
+            }
+            ui.horizontal(|ui| {
+                Self::label_row(ui, "Style");
+                let segs = [
+                    Seg::text("Lines"),
+                    Seg::text("Dashed"),
+                    Seg::text("Shaded"),
+                    Seg::text("Both"),
+                ];
+                let cur = kdraft_doc::modelview::STYLES
+                    .iter()
+                    .position(|x| *x == mv.style);
+                if let Some(k) = w::segmented(ui, "mv-style", &segs, cur, 200.0) {
+                    self.cmd(
+                        "view.set_model",
+                        json!({ "ids": [id], "style": kdraft_doc::modelview::STYLES[k] }),
+                    );
+                }
+            });
+            ui.horizontal(|ui| {
+                Self::label_row(ui, "Hidden lines");
+                let m = ["auto", "mesh", "exact"];
+                let cur = mv.method.clone().unwrap_or_else(|| "auto".into());
+                if let Some(k) = w::dropdown(ui, "mv-method", &cur, &m, 110.0) {
+                    self.cmd("view.set_model", json!({ "ids": [id], "method": m[k] }));
+                }
+            })
+            .response
+            .on_hover_text("auto: exact for single parts and small assemblies, from the mesh for large ones; the view's label says which was used");
+            ui.horizontal(|ui| {
+                Self::label_row(ui, "Line widths");
+                let (a, b) = mv.widths;
+                self.num(
+                    ui,
+                    "mv-w1",
+                    Lead::Letter("V"),
+                    Some(a),
+                    "mm",
+                    (0.05, 0.01),
+                    74.0,
+                    "view.set_model",
+                    &move |x| json!({ "widths": [x.max(0.01), b] }),
+                );
+                self.num(
+                    ui,
+                    "mv-w2",
+                    Lead::Letter("H"),
+                    Some(b),
+                    "mm",
+                    (0.05, 0.01),
+                    74.0,
+                    "view.set_model",
+                    &move |x| json!({ "widths": [a, x.max(0.01)] }),
+                );
+            });
+            if let Some(e) = self.s.models.errors.get(&mv.model) {
+                ui.label(
+                    egui::RichText::new(e.clone())
+                        .font(text::small())
+                        .color(self.tokens().warning),
+                );
+            }
+        }
+        let Some(l) = self.s.models.get(&mv.model).cloned() else {
+            return;
+        };
+        if !self.section(ui, "modelparts", "Visible parts") {
+            return;
+        }
+        let m = &l.model;
+        let shown: std::collections::BTreeSet<String> = match &mv.nodes {
+            Some(n) => n.iter().cloned().collect(),
+            None => std::collections::BTreeSet::new(),
+        };
+        let mut filter = ui
+            .data_mut(|d| d.get_temp::<String>(ui.scope_id().with("mv-filter")))
+            .unwrap_or_default();
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut filter)
+                    .hint_text("Search parts")
+                    .desired_width(180.0),
+            );
+            if w::button(ui, None, "All", false, true).clicked() {
+                self.cmd("view.set_model", json!({ "ids": [id], "nodes": [] }));
+            }
+        });
+        ui.data_mut(|d| d.insert_temp(ui.scope_id().with("mv-filter"), filter.clone()));
+        let needle = filter.to_lowercase();
+        let mut toggled: Option<(String, bool)> = None;
+        egui::ScrollArea::vertical()
+            .max_height(260.0)
+            .id_salt("mv-tree")
+            .show(ui, |ui| {
+                let mut count = 0;
+                for i in 0..m.nodes.len() {
+                    if count > 400 {
+                        ui.label(
+                            egui::RichText::new("… more, narrow the search").font(text::small()),
+                        );
+                        break;
+                    }
+                    let path = m.path(i);
+                    if !needle.is_empty() && !path.to_lowercase().contains(&needle) {
+                        continue;
+                    }
+                    count += 1;
+                    let depth = path.matches('/').count();
+                    let on = mv.nodes.is_none() || shown.contains(&path);
+                    let mut c = on;
+                    ui.horizontal(|ui| {
+                        ui.add_space(depth as f32 * 12.0);
+                        if ui.checkbox(&mut c, &m.nodes[i].name).changed() {
+                            toggled = Some((path.clone(), c));
+                        }
+                    });
+                }
+            });
+        if let Some((path, on)) = toggled {
+            // From "all" to an explicit list on the first change.
+            let mut set: std::collections::BTreeSet<String> = match &mv.nodes {
+                Some(n) => n.iter().cloned().collect(),
+                None => m.roots().map(|r| m.path(r)).collect(),
+            };
+            if on {
+                set.insert(path);
+            } else {
+                set.remove(&path);
+                // Hiding a child of a shown node: show its siblings instead.
+                if let Some(i) = (0..m.nodes.len()).find(|i| m.path(*i) == path) {
+                    let mut child = i;
+                    while let Some(p) = m.nodes[child].parent {
+                        let pp = m.path(p);
+                        if set.remove(&pp) {
+                            for c in &m.nodes[p].children {
+                                if *c != child {
+                                    set.insert(m.path(*c));
+                                }
+                            }
+                        }
+                        child = p;
+                    }
+                }
+            }
+            let list: Vec<String> = set.into_iter().collect();
+            self.cmd("view.set_model", json!({ "ids": [id], "nodes": list }));
+        }
+    }
+
     fn render3d_section(&mut self, ui: &mut egui::Ui, v: &kdraft_doc::View) {
         let bb = self.s.board_box();
         if v.render3d().to_scale() {
@@ -826,6 +1017,13 @@ impl App {
     }
 
     fn view_sections(&mut self, ui: &mut egui::Ui, v: &kdraft_doc::View) {
+        if v.kind == ViewKind::Model {
+            if self.section(ui, "scale1", "Scale") {
+                self.scale_row(ui, Some(v.scale));
+            }
+            self.model_view_section(ui, v);
+            return;
+        }
         if v.kind == ViewKind::Render3d {
             self.render3d_section(ui, v);
             return;

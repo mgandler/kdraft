@@ -30,6 +30,10 @@ pub fn default_name(it: &Item) -> String {
             (ViewKind::Drill, _) => "Drill drawing".into(),
             (ViewKind::Layer, _) => format!("Layer view {}", v.layers.join(", ")),
             (ViewKind::Render3d, _) => "3D view".into(),
+            (ViewKind::Model, _) => format!(
+                "Model view {}",
+                v.model_view().map(|m| m.orientation).unwrap_or_default()
+            ),
             (k, _) => format!("{} view", k.as_str()),
         },
         Item::Table(t) => {
@@ -92,7 +96,7 @@ pub fn icon_for(it: &Item) -> Icon {
         Item::View(v) => match v.kind {
             ViewKind::Assembly => Icon::ViewAssembly,
             ViewKind::Drill => Icon::ViewDrill,
-            ViewKind::Render3d => Icon::View3d,
+            ViewKind::Render3d | ViewKind::Model => Icon::View3d,
             _ => Icon::ViewFab,
         },
         Item::Table(t) => match t.kind {
