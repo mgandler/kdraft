@@ -339,6 +339,11 @@ pub fn net_group_findings(s: &Session) -> Vec<Finding> {
 pub fn check(s: &mut Session) -> Report {
     let mut out = Vec::new();
     let Some(board) = s.board_arc() else {
+        // A document without a board source (models only, or drawings
+        // alone) has no board to check against: that is not a fault.
+        if !s.doc().has_board() {
+            return Report { findings: out };
+        }
         out.push(Finding {
             severity: Severity::Error,
             code: "no-board",

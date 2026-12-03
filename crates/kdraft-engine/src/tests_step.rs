@@ -53,6 +53,9 @@ fn drawing_set_of_a_model() {
         .collect();
     values.sort();
     assert_eq!(values, vec!["20.00", "40.00", "6.00"], "{values:?}");
+    // A document of models only is not reported as missing its board.
+    let rep = crate::check::check(&mut s);
+    assert!(rep.findings.is_empty(), "{}", rep.text());
     // Saved and opened again: the model comes back from the file.
     let r = Registry::new();
     r.execute(&mut s, "document.save", json!({})).unwrap();
