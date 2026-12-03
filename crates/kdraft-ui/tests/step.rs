@@ -285,3 +285,187 @@ fn section_tool_inspector_and_cutting_line_handles() {
     let s3 = section_view(h.state()).unwrap().section().unwrap();
     assert!((s3.from[0] - sec.from[0]).abs() < 1e-9);
 }
+
+/// While a view's picture is being made its frame shows a wheel and what
+/// is being done, after a short delay; the mark goes when the picture is
+/// there. Moving the view asks for no new picture and shows no mark.
+#[test]
+fn a_view_shows_a_progress_mark_until_its_picture_is_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let step = dir.path().join("plate.step");
+    std::fs::copy(fixture("plate.step"), &step).unwrap();
+    let mut h = harness(Session::empty().unwrap());
+    h.run_steps(2);
+    h.state_mut().open_at_start(step.clone());
+    wait(&mut h, "document", |a| a.s.doc_path().is_some());
+    let front = model_views(h.state())[0].id.0.clone();
+    let slot = format!("item:{front}");
+    wait(&mut h, "pictures", |a| {
+        a.idle() && a.textures.contains_key(&slot) && a.progress_marks.is_empty()
+    });
+
+    // As if the worker were busy: the change's picture does not come.
+    h.state_mut().hold_renders = true;
+    h.state_mut().cmd(
+        "view.set_model",
+        json!({ "ids": [front], "style": "hidden" }),
+    );
+    h.run_steps(3);
+    assert!(
+        h.state().progress_marks.is_empty(),
+        "no mark in the first moments: {:?}",
+        h.state().progress_marks
+    );
+    // Half a second later (30 frames of 1/60 s) it is there.
+    h.run_steps(30);
+    let marks = h.state().progress_marks.clone();
+    assert_eq!(marks.len(), 1, "{marks:?}");
+    assert_eq!(marks[0].0, slot);
+    assert_eq!(marks[0].1, "Working out the lines");
+    // After a few seconds it says how long it has been.
+    h.run_steps(200);
+    let text = h.state().progress_marks[0].1.clone();
+    assert!(
+        text.starts_with("Working out the lines \u{b7} ") && text.ends_with(" s"),
+        "{text}"
+    );
+    // A section view says which one.
+    h.state_mut().hold_renders = false;
+    wait(&mut h, "the picture", |a| {
+        a.idle() && a.progress_marks.is_empty()
+    });
+    h.state_mut().hold_renders = true;
+    assert!(h.state_mut().cmd(
+        "view.add_section",
+        json!({ "view": front, "from": [20.0, -1.0], "to": [20.0, 7.0] }),
+    ));
+    let section = format!("item:{}", section_view(h.state()).unwrap().id.0);
+    h.run_steps(40);
+    let marks = h.state().progress_marks.clone();
+    let m = marks
+        .iter()
+        .find(|(s, _)| *s == section)
+        .unwrap_or_else(|| panic!("{marks:?}"));
+    assert!(m.1.starts_with("Section A-A: "), "{}", m.1);
+    h.state_mut().hold_renders = false;
+    wait(&mut h, "the section's picture", |a| {
+        a.idle() && a.progress_marks.is_empty() && a.textures.contains_key(&section)
+    });
+    // Moving an item needs no new picture: no mark.
+    h.state_mut().hold_renders = true;
+    assert!(h
+        .state_mut()
+        .cmd("item.move", json!({ "ids": [front], "delta": [3.0, 0.0] })));
+    h.run_steps(40);
+    assert!(
+        h.state().progress_marks.is_empty(),
+        "{:?}",
+        h.state().progress_marks
+    );
+}
+
+/// The parent's picture holds the cutting line: it is drawn again when a
+/// section is added and when it is deleted (reported by the user: the
+/// line stayed after the section was deleted, until something else made
+/// the parent be drawn again).
+#[test]
+fn the_parent_is_drawn_again_when_a_section_comes_and_goes() {
+    let dir = tempfile::tempdir().unwrap();
+    let step = dir.path().join("plate.step");
+    std::fs::copy(fixture("plate.step"), &step).unwrap();
+    let mut h = harness(Session::empty().unwrap());
+    h.run_steps(2);
+    h.state_mut().open_at_start(step.clone());
+    wait(&mut h, "document", |a| a.s.doc_path().is_some());
+    let front = model_views(h.state())[0].id.0.clone();
+    let slot = format!("item:{front}");
+    wait(&mut h, "pictures", |a| {
+        a.idle() && a.textures.contains_key(&slot)
+    });
+    let plain = h.state().textures[&slot].key;
+    assert!(h.state_mut().cmd(
+        "view.add_section",
+        json!({ "view": front, "from": [20.0, -1.0], "to": [20.0, 7.0] }),
+    ));
+    wait(&mut h, "the parent with its cutting line", |a| {
+        a.idle() && a.textures.get(&slot).is_some_and(|t| t.key != plain)
+    });
+    let section = section_view(h.state()).unwrap().id.0;
+    assert!(h
+        .state_mut()
+        .cmd("item.remove", json!({ "ids": [section] })));
+    assert!(section_view(h.state()).is_none());
+    wait(&mut h, "the parent without the line", |a| {
+        a.idle() && a.textures.get(&slot).is_some_and(|t| t.key == plain)
+    });
+}
+
+/// A section view moves alone when it is dragged or nudged (the user had
+/// to unlink one to get it off another view); moving its parent still
+/// moves both.
+#[test]
+fn a_section_view_moves_alone_and_with_its_parent() {
+    let dir = tempfile::tempdir().unwrap();
+    let step = dir.path().join("plate.step");
+    std::fs::copy(fixture("plate.step"), &step).unwrap();
+    let mut h = harness(Session::empty().unwrap());
+    h.run_steps(2);
+    h.state_mut().open_at_start(step.clone());
+    wait(&mut h, "document", |a| a.s.doc_path().is_some());
+    let front = model_views(h.state())[0].clone();
+    assert!(h.state_mut().cmd(
+        "view.add_section",
+        json!({ "view": front.id.0, "from": [20.0, -1.0], "to": [20.0, 7.0] }),
+    ));
+    let sid = section_view(h.state()).unwrap().id.0;
+    wait(&mut h, "pictures", |a| {
+        a.idle() && a.textures.contains_key(&format!("item:{sid}"))
+    });
+    let at = |a: &App, id: &str| {
+        model_views(a)
+            .into_iter()
+            .find(|v| v.id.0 == id)
+            .unwrap()
+            .at
+    };
+    let (s0, p0) = (at(h.state(), &sid), at(h.state(), &front.id.0));
+    // Drag the section 12 mm to the right and 8 mm down.
+    h.state_mut().cmd("select.set", json!({ "ids": [sid] }));
+    h.run_steps(3);
+    let from = screen(h.state(), s0);
+    let to = screen(
+        h.state(),
+        kdraft_board::geom::Point::new(s0.x + 12.0, s0.y + 8.0),
+    );
+    h.hover_at(from);
+    h.step();
+    h.drag_at(from);
+    h.step();
+    for k in 1..=6 {
+        h.hover_at(from + (to - from) * (k as f32 / 6.0));
+        h.step();
+    }
+    h.drop_at(to);
+    h.run_steps(3);
+    let (s1, p1) = (at(h.state(), &sid), at(h.state(), &front.id.0));
+    assert!(
+        (s1.x - s0.x - 12.0).abs() < 1.0 && (s1.y - s0.y - 8.0).abs() < 1.0,
+        "{s0:?} -> {s1:?}"
+    );
+    assert_eq!(p1, p0, "the parent stays");
+    // Arrow keys nudge it alone too.
+    h.key_press(egui::Key::ArrowRight);
+    h.run_steps(3);
+    let (s2, p2) = (at(h.state(), &sid), at(h.state(), &front.id.0));
+    assert!(s2.x > s1.x && s2.y == s1.y, "{s1:?} -> {s2:?}");
+    assert_eq!(p2, p0);
+    // The parent takes its section along.
+    assert!(h.state_mut().cmd(
+        "item.move",
+        json!({ "ids": [front.id.0], "delta": [5.0, 0.0] })
+    ));
+    h.run_steps(3);
+    let (s3, p3) = (at(h.state(), &sid), at(h.state(), &front.id.0));
+    assert!((p3.x - p0.x - 5.0).abs() < 1e-6);
+    assert!((s3.x - s2.x - 5.0).abs() < 1e-6, "{s2:?} -> {s3:?}");
+}

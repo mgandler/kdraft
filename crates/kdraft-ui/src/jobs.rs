@@ -71,7 +71,41 @@ pub fn item_key(item: &Item, doc: &Document, inputs_gen: &Key) -> Key {
         Item::Table(t) if t.kind == kdraft_doc::TableKind::NetLegend => doc.net_groups(),
         _ => Vec::new(),
     };
-    hash_debug(&[&it, &doc.styles, &deps, &groups, inputs_gen])
+    // A model view shows the cutting lines of its sections, and a section
+    // is cut along its parent's drawing plane.
+    let sections: Vec<String> = match item {
+        Item::View(v) if v.kind == kdraft_doc::ViewKind::Model => {
+            let views = || {
+                doc.pages
+                    .iter()
+                    .flat_map(|p| p.items.iter())
+                    .filter_map(|i| match i {
+                        Item::View(o) => Some(o),
+                        _ => None,
+                    })
+            };
+            let mut s: Vec<String> = views()
+                .filter_map(|o| o.section())
+                .filter(|sec| sec.parent == v.id.0)
+                .map(|sec| {
+                    format!(
+                        "{:?} {:?} {} {} {}",
+                        sec.from, sec.to, sec.letter, sec.flip, sec.offset
+                    )
+                })
+                .collect();
+            if let Some(sec) = v.section() {
+                s.extend(
+                    views()
+                        .filter(|o| o.id.0 == sec.parent)
+                        .map(|o| format!("parent {:?} {}", o.model_view(), o.rotation)),
+                );
+            }
+            s
+        }
+        _ => Vec::new(),
+    };
+    hash_debug(&[&it, &doc.styles, &deps, &groups, &sections, inputs_gen])
 }
 
 /// Key of a page's drawing sheet.
@@ -705,6 +739,72 @@ mod tests {
         }
         assert_ne!(item_key(it, d, &g), item_key(&scaled, d, &g));
         assert_ne!(item_key(it, d, &g), item_key(it, d, &[1u8; 32]));
+    }
+
+    /// A model view's picture holds the cutting lines of its sections: it
+    /// is drawn again when a section is added, changed or deleted, but not
+    /// when the section view is only moved or restyled.
+    #[test]
+    fn item_key_of_a_model_view_follows_its_sections() {
+        use kdraft_doc::modelview::{ModelView, Section};
+        let s = session();
+        let mut d = s.doc().clone();
+        let g = [0u8; 32];
+        let Item::View(base) = d.pages[0].items[0].clone() else {
+            panic!("the first item is a view")
+        };
+        let mut parent = base.clone();
+        parent.id = kdraft_doc::Id::new_v4();
+        parent.kind = kdraft_doc::ViewKind::Model;
+        parent.set_model_view(&ModelView {
+            model: "m1".into(),
+            orientation: "front".into(),
+            ..Default::default()
+        });
+        let mut section = parent.clone();
+        section.id = kdraft_doc::Id::new_v4();
+        section.set_section(&Section {
+            parent: parent.id.0.clone(),
+            from: [0.0, 5.0],
+            to: [40.0, 5.0],
+            letter: "A".into(),
+            ..Default::default()
+        });
+        let p = Item::View(parent.clone());
+        d.pages[0].items.push(p.clone());
+        let alone = item_key(&p, &d, &g);
+        d.pages[0].items.push(Item::View(section.clone()));
+        let cut = item_key(&p, &d, &g);
+        assert_ne!(alone, cut, "a section was added");
+        let sk = item_key(&Item::View(section.clone()), &d, &g);
+        // Moved along the plane's normal: the cutting line moves.
+        let mut moved = section.clone();
+        let mut sec = moved.section().unwrap();
+        sec.offset = 3.0;
+        moved.set_section(&sec);
+        *d.pages[0].items.last_mut().unwrap() = Item::View(moved);
+        assert_ne!(item_key(&p, &d, &g), cut, "the plane was moved");
+        // The section view moved on the sheet or restyled: not the parent's business.
+        let mut placed = section.clone();
+        placed.at.x += 30.0;
+        placed.frame = !placed.frame;
+        *d.pages[0].items.last_mut().unwrap() = Item::View(placed);
+        assert_eq!(item_key(&p, &d, &g), cut);
+        // The parent turned: the section is cut along another plane.
+        let mut turned = parent.clone();
+        turned.set_model_view(&ModelView {
+            model: "m1".into(),
+            orientation: "top".into(),
+            ..Default::default()
+        });
+        *d.pages[0].items.last_mut().unwrap() = Item::View(section.clone());
+        let n = d.pages[0].items.len();
+        d.pages[0].items[n - 2] = Item::View(turned);
+        assert_ne!(item_key(&Item::View(section), &d, &g), sk);
+        // Deleted: the parent is as before.
+        d.pages[0].items[n - 2] = p.clone();
+        d.pages[0].items.pop();
+        assert_eq!(item_key(&p, &d, &g), alone, "the section was deleted");
     }
 
     #[test]

@@ -108,6 +108,61 @@ fn tool_meta(k: ToolKind) -> (&'static str, Icon, &'static str) {
         .unwrap_or(("Tool", Icon::Select, ""))
 }
 
+/// How long a picture may be out of date before the progress mark shows.
+pub const PROGRESS_DELAY: f64 = 0.3;
+
+/// The progress mark of an item whose picture is being made: a wheel and
+/// the status on a pill, in the middle of the visible part of the item's
+/// frame; the wheel alone when the text does not fit, nothing when even
+/// that does not. Returns whether it was drawn.
+fn progress_mark(
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    frame: Rect,
+    status: &str,
+    t: &Tokens,
+) -> bool {
+    const WHEEL: f32 = 14.0;
+    const H: f32 = 26.0;
+    let vis = frame.intersect(painter.clip_rect());
+    if vis.width() < H || vis.height() < H {
+        return false;
+    }
+    let galley =
+        painter.layout_no_wrap(status.to_string(), egui::FontId::proportional(12.0), t.text);
+    let full = 9.0 + WHEEL + 7.0 + galley.size().x + 12.0;
+    let with_text = full <= vis.width() - 8.0;
+    let w = if with_text { full } else { H };
+    let pill = Rect::from_center_size(vis.center(), Vec2::new(w, H));
+    painter.rect_filled(pill, CornerRadius::same(13), t.panel.gamma_multiply(0.94));
+    painter.rect_stroke(
+        pill,
+        CornerRadius::same(13),
+        Stroke::new(1.0, t.border),
+        egui::StrokeKind::Inside,
+    );
+    let wheel_x = if with_text {
+        pill.min.x + 9.0 + WHEEL / 2.0
+    } else {
+        pill.center().x
+    };
+    egui::Spinner::new().size(WHEEL).color(t.accent).paint_at(
+        ui,
+        Rect::from_center_size(Pos2::new(wheel_x, pill.center().y), Vec2::splat(WHEEL)),
+    );
+    if with_text {
+        painter.galley(
+            Pos2::new(
+                pill.min.x + 9.0 + WHEEL + 7.0,
+                pill.center().y - galley.size().y / 2.0,
+            ),
+            galley,
+            t.text,
+        );
+    }
+    true
+}
+
 impl App {
     pub(crate) fn canvas(&mut self, ui: &mut egui::Ui) {
         let t = self.tokens();
@@ -207,6 +262,9 @@ impl App {
         // Items, bottom first: views, tables and note lists from textures,
         // annotations live.
         let items: Vec<Item> = self.s.doc().pages[pi].items.clone();
+        self.progress_marks.clear();
+        let now = ui.input(|i| i.time);
+        let mut waiting: Vec<String> = Vec::new();
         for it in items.iter().filter(|i| !i.hidden()) {
             let Some(id) = it.id() else { continue };
             if crate::app::is_live(it) {
@@ -225,6 +283,13 @@ impl App {
             let slot = format!("item:{id}");
             if self.inputs.is_some() {
                 let key = jobs::item_key(it, self.s.doc(), &self.inputs_gen);
+                // The picture shown (or none yet) is not the one of the
+                // item as it is now, and its result is still to come.
+                if self.textures.get(&slot).is_none_or(|x| x.key != key)
+                    && self.settled_keys.get(&slot) != Some(&key)
+                {
+                    waiting.push(slot.clone());
+                }
                 self.want_texture(
                     &slot,
                     key,
@@ -257,7 +322,21 @@ impl App {
                     }
                 }
             }
+            if waiting.last() == Some(&slot) {
+                let since = *self.pending_since.entry(slot.clone()).or_insert(now);
+                if now - since < PROGRESS_DELAY {
+                    // Most pictures are there sooner: no flicker for them.
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(100));
+                } else if let Some(b) = self.s.item_bounds(it) {
+                    let status = self.progress_text(it, now - since);
+                    if progress_mark(ui, &painter, to_rect(&b), &status, &t) {
+                        self.progress_marks.push((slot, status));
+                    }
+                }
+            }
         }
+        self.pending_since.retain(|s, _| waiting.contains(s));
         self.paint_overlays(&painter, pi, &sp, &to_rect, &t);
         self.paint_net_highlight(&painter, &sp);
         self.paint_handles(&painter, &sp, &t);
@@ -278,6 +357,34 @@ impl App {
             }
         }
         self.tool_bar(ui, rect, &t);
+    }
+
+    /// What is being done for an item whose picture is not there yet,
+    /// with the time it has taken once that is worth saying.
+    fn progress_text(&self, it: &Item, secs: f64) -> String {
+        use crate::strings as S;
+        let what = match it {
+            Item::View(v) if v.kind == kdraft_doc::ViewKind::Model => {
+                // The STEP worker says what it is doing (reading the
+                // model, removing hidden lines, cutting).
+                let doing = kdraft_engine::models::progress()
+                    .unwrap_or_else(|| S::PROGRESS_MODEL.to_string());
+                match v.section() {
+                    Some(sec) => format!("Section {0}-{0}: {doing}", sec.letter),
+                    None => doing,
+                }
+            }
+            Item::View(v) if v.kind == kdraft_doc::ViewKind::Render3d => S::PROGRESS_3D.to_string(),
+            Item::View(_) if matches!(self.kicad, crate::app::KicadState::Found(_)) => {
+                S::PROGRESS_KICAD.to_string()
+            }
+            _ => S::PROGRESS_DRAWING.to_string(),
+        };
+        if secs >= 3.0 {
+            format!("{what} \u{b7} {secs:.0} s")
+        } else {
+            what
+        }
     }
 
     fn paint_grid(
@@ -1311,10 +1418,11 @@ impl App {
                 };
                 self.guides = guides;
                 // Alt-drag of linked items moves them alone: it edits
-                // their link offsets.
-                let offsets = self.free_scale
-                    && !self.s.selection.items.is_empty()
-                    && self.selected_items().iter().all(|i| i.link().is_some());
+                // their link offsets. Section views always move alone.
+                let offsets = self.sections_move_alone()
+                    || (self.free_scale
+                        && !self.s.selection.items.is_empty()
+                        && self.selected_items().iter().all(|i| i.link().is_some()));
                 let (cmd, args) = if offsets {
                     ("link.set_offset", json!({ "delta": [d.x, d.y] }))
                 } else {

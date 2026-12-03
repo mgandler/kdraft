@@ -40,6 +40,12 @@ pub const ADD_PAGE: &str = "Add page";
 pub const PAGES_SPLIT_TIP: &str =
     "Drag to give the pages more or less room; double-click for the automatic height";
 pub const NO_ITEMS: &str = "No items on this page.";
+
+// Progress mark in an item's frame while its picture is made
+pub const PROGRESS_DRAWING: &str = "Drawing";
+pub const PROGRESS_KICAD: &str = "Plotting with KiCad";
+pub const PROGRESS_3D: &str = "Rendering with KiCad";
+pub const PROGRESS_MODEL: &str = "Working out the lines";
 pub const HIDE: &str = "Hide";
 pub const SHOW: &str = "Show";
 pub const LOCK: &str = "Lock";

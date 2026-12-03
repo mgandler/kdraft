@@ -318,7 +318,19 @@ Selecting the parent or the section shows three handles on the cutting
 line in the parent: drag an end (snaps as when drawing) or the middle
 (moves the whole line); each drag is one undo step. The items list names
 it "Section A-A". The cut runs in the STEP worker; a large model can take
-a while (see `docs/STEP.md` for measurements).
+a while (see `docs/STEP.md` for measurements). A section view moves alone
+when it is dragged or nudged with the arrow keys (its placement link's
+offset changes); moving its parent moves both.
+
+While an item's picture is being made (a KiCad plot, a model's hidden
+lines, a section's cut), the last picture stays and, after 0.3 s, a
+progress mark shows in the middle of the visible part of the item's
+frame: a wheel and what is being done ("Section A-A: Cutting the model",
+"Removing hidden lines (exact)", "Plotting with KiCad"), with the seconds
+it has taken from 3 s on; the wheel alone when the text does not fit. It
+goes when the picture is there. Moving an item needs no new picture, and
+an item that gets pictures in quick succession while it is changed shows
+no mark.
 
 ## Callouts
 

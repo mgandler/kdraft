@@ -211,6 +211,18 @@ pub struct App {
     boxes_cache: Mutex<Option<(BoxKey, RankedBoxes)>>,
     /// Rasters turned into textures so far (frame-time measurements).
     rasters_applied: usize,
+    /// Since when (egui time, s) each slot has been waiting for a picture;
+    /// a progress mark is drawn in the item's frame after
+    /// [`PROGRESS_DELAY`].
+    pub pending_since: HashMap<String, f64>,
+    /// The key of the last result of a slot that gave no picture (failed
+    /// or empty): nothing more is coming for it, so no progress mark.
+    pub settled_keys: HashMap<String, Key>,
+    /// The progress marks drawn in the last frame: slot and status text.
+    pub progress_marks: Vec<(String, String)>,
+    /// Keeps render jobs from being submitted, as if the worker were busy
+    /// (tests of the progress mark).
+    pub hold_renders: bool,
     dim_cache: Mutex<DimCache>,
     live_cache: Mutex<LiveCache>,
     /// Largest texture side of the renderer (from egui's input).
@@ -475,6 +487,10 @@ impl App {
             canvas_origin: Point::ORIGIN,
             boxes_cache: Mutex::new(None),
             rasters_applied: 0,
+            pending_since: HashMap::new(),
+            settled_keys: HashMap::new(),
+            progress_marks: Vec::new(),
+            hold_renders: false,
             dim_cache: Mutex::new((None, HashMap::new())),
             dim_drag: None,
             max_texture_side: 2048.0,
@@ -1240,12 +1256,15 @@ impl App {
             }
             if let Some(e) = &r.error {
                 self.error(format!("render {slot}: {e}"));
+                self.settled_keys.insert(slot, r.key);
                 continue;
             }
             if r.size[0] == 0 || r.size[1] == 0 {
                 self.textures.remove(&slot);
+                self.settled_keys.insert(slot, r.key);
                 continue;
             }
+            self.settled_keys.remove(&slot);
             let max = ctx.input(|i| i.max_texture_side);
             if r.size[0] > max || r.size[1] > max {
                 // Rendered for a larger limit (cannot happen with the cap
@@ -1258,6 +1277,10 @@ impl App {
             };
             let handle = ctx.load_texture(&slot, img, egui::TextureOptions::LINEAR);
             self.rasters_applied += 1;
+            // A picture arrived: while an item is being changed and its
+            // pictures keep coming, no progress mark (it counts from the
+            // last picture, not from the first change).
+            self.pending_since.remove(&slot);
             self.textures.insert(
                 slot,
                 Tex {
@@ -1287,7 +1310,7 @@ impl App {
             Some(t) if t.key != key => true,
             Some(t) => t.bucket != bucket && settled,
         };
-        if !stale || self.render.is_pending(slot) {
+        if !stale || self.render.is_pending(slot) || self.hold_renders {
             return;
         }
         self.render.submit(
@@ -1439,6 +1462,18 @@ impl App {
             return g;
         }
         self.s.dimension_geometry(d)
+    }
+
+    /// Whether the selection is section views only, each linked to its
+    /// parent: those move alone (a section may stand anywhere on the
+    /// sheet; its letters tie it to the cutting line), by changing the
+    /// offset of their placement link. Moving the parent moves both.
+    pub fn sections_move_alone(&self) -> bool {
+        let sel = self.selected_items();
+        !sel.is_empty()
+            && sel
+                .iter()
+                .all(|i| i.link().is_some() && matches!(i, Item::View(v) if v.section().is_some()))
     }
 
     pub fn selected_items(&self) -> Vec<&Item> {

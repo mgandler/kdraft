@@ -1019,6 +1019,22 @@ here (tests, CLI exports, headless editor screenshots).
   count the parent); a shaded section also drew the whole model's picture
   under its own, so parts in front of the plane showed through. Tests:
   `a_section_without_room_in_projection_is_not_put_on_its_parent`.
+- Reported by the user after trying it (2026-12-03) and fixed: the
+  cutting line stayed in the parent after its section was deleted, and
+  went "after some time". The parent's picture in the editor was keyed
+  by the parent alone, so it was not drawn again when a section was
+  added, changed or deleted (exports were right); the key now holds the
+  parent's cutting lines, and a section's key its parent's orientation.
+  The user also had to unlink a section to move it off another view: a
+  section view now moves alone when dragged or nudged, its parent moves
+  both. Tests: `item_key_of_a_model_view_follows_its_sections`,
+  `the_parent_is_drawn_again_when_a_section_comes_and_goes`,
+  `a_section_view_moves_alone_and_with_its_parent`.
+- Progress mark (asked for by the user): a wheel and the status in an
+  item's frame while its picture is made, see `docs/GUI.md`. Test:
+  `a_view_shows_a_progress_mark_until_its_picture_is_there`; seen in a
+  headless screenshot while a section was cut. Not yet seen by a person.
+- README animation `section-views` (record.py).
 - Open decisions taken (conventional choice): the section is a true
   projection of the parent (no "upright" option); letters skip I, O, Q;
   duplicating a view does not copy its sections; while the cutting line

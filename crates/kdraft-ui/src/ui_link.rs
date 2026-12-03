@@ -299,12 +299,15 @@ impl App {
                     self.cmd("link.clear", json!({ "ids": [id.0] }));
                 }
             });
+            let hint = if self.sections_move_alone() {
+                "A section view moves alone; moving its parent moves both."
+            } else {
+                "Moving any linked item moves the whole group. Alt-drag or the offset moves this one alone."
+            };
             ui.label(
-                egui::RichText::new(
-                    "Moving any linked item moves the whole group. Alt-drag or the offset moves this one alone.",
-                )
-                .font(text::small())
-                .color(t.text_secondary),
+                egui::RichText::new(hint)
+                    .font(text::small())
+                    .color(t.text_secondary),
             );
         }
         if !followers.is_empty() {

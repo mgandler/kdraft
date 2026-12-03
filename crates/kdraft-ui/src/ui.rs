@@ -275,7 +275,9 @@ impl App {
             }
         }
         if let Some((dx, dy)) = nudge {
-            if !self.s.selection.items.is_empty() {
+            if self.sections_move_alone() {
+                self.cmd("link.set_offset", json!({ "delta": [dx, dy] }));
+            } else if !self.s.selection.items.is_empty() {
                 self.cmd("layout.nudge", json!({ "dx": dx, "dy": dy }));
             }
         }
