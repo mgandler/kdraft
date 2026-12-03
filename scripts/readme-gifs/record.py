@@ -534,6 +534,97 @@ def scene_step_views():
     return r
 
 
+# Section views: the tool and the inspector of a section view (with the
+# Placement link group folded, which the scene does before it records).
+SV_INSERT, SV_MENU = (193, 19), (242, 135)  # Insert > Section view
+SV_LINE = ((455, 208), (706, 208))  # across the front view, 11 mm above the board
+SV_PLACE = (575, 590)  # below the top view
+SV_OFFSET = (1008, 406)  # the plane offset's letter: 0.1 mm per pixel
+SV_SEARCH = (1007, 504)
+SV_TICKS = [(936, 537), (936, 565)]  # the two parts found by "cap"
+SV_BOTH = (1171, 660)
+
+
+def scene_section_views():
+    r = Rec("section-views", f"../demo/{MODEL}")
+    r.full_palette = True
+    r.wait(3000)
+    for _ in range(4):  # the first run compiles the kernel
+        r.settle()
+    r.ui("clear_toasts")
+    r.settle()
+    # Before recording: fold "Placement link" (on the top view, which has
+    # one) so that the section's options fit, and zoom to the front and
+    # top views with room below them.
+    r.raw(click=[540, 348])
+    r.settle()
+    r.raw(click=[977, 204])
+    r.settle()
+    r.key("Escape")
+    r.settle()
+    r.raw(drag=[[428, 263], [577, 528]])
+    r.settle()
+    r.ui("fit_selection")
+    for _ in range(3):
+        r.ui("zoom_out")
+    r.settle()
+    r.wait(600)
+    r.settle()
+    r.key("Escape")
+    r.settle()
+    r.park(840, 420)
+    r.say("Front and top view of a STEP model. A section view cuts the model open")
+    r.hold(2.4)
+    r.say("Insert > Section view: click the two ends of the cutting line across a view")
+    r.click(*SV_INSERT, sec=0.7)
+    r.hold(0.6)
+    r.click(*SV_MENU, sec=0.5)
+    a, b = SV_LINE
+    r.click(*a, sec=0.8)
+    r.move(*b, 0.9)
+    r.raw(click=list(b))
+    r.settle()
+    r.shot(0.15, click=True)
+    r.say("Then click on the side to look at: the section is placed there")
+    r.move(*SV_PLACE, 0.9)
+    r.raw(click=list(SV_PLACE))
+    r.settle()
+    r.wait(500)
+    r.settle()
+    r.shot(0.15, click=True)
+    r.say("Cut faces are hatched, each part its own way; the letters tie the view to its cutting line")
+    r.move(840, 560, 0.5)
+    r.hold(2.8)
+    r.say("Plane offset: drag it to move the cut through the model")
+    x0, y0 = SV_OFFSET
+    r.move(x0, y0, 0.8)
+    r.raw(press=[x0, y0])
+    r.shot(0.15, click=True)
+    for dx in range(5, 71, 5):
+        _scrub(r, x0 + dx, y0, 0.22)
+    r.raw(release=[x0 + 70, y0])
+    r.settle()
+    r.hold(1.8)
+    r.say("Parts not cut: screws and pins by convention; here the two capacitors")
+    r.click(*SV_SEARCH, sec=0.6)
+    r.type("cap")
+    r.settle()
+    r.hold(0.4)
+    for t in SV_TICKS:
+        r.click(*t, sec=0.4)
+        r.wait(400)
+        r.settle()
+        r.shot(0.3)
+    r.hold(1.8)
+    r.say("Shaded: the parts' colours, the cut faces filled and hatched")
+    r.click(*SV_BOTH, sec=0.6)
+    r.wait(400)
+    r.settle()
+    r.move(SV_BOTH[0] - 40, SV_BOTH[1] + 50, 0.3)
+    r.hold(3.0)
+    return r
+
+
 SCENES = {
     "drawing-set": scene_set,
     "annotate": scene_annotate,
@@ -541,6 +632,7 @@ SCENES = {
     "colours": scene_colours,
     "net-groups": scene_net_groups,
     "step-views": scene_step_views,
+    "section-views": scene_section_views,
     "kicad-3d": scene_kicad_3d,
     "kicad-layers": scene_kicad_layers,
 }

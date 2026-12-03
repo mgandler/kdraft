@@ -41,6 +41,12 @@ or shaded:
 
 ![A STEP file opens as front, top, right and isometric views; the isometric view becomes a dimetric and then a free view that is turned through a full circle and tilted; hidden lines are shown dashed, then the view is shaded](docs/img/step-views.gif)
 
+Section views cut the model at a plane to show what other parts hide:
+hatched cut faces, a plane that can be moved through the model, parts
+left uncut:
+
+![A cutting line is drawn across the front view of a STEP model and the section is placed below the top view; the plane offset is dragged and the cut moves down through the parts; two capacitors are set as not cut; the section is shaded](docs/img/section-views.gif)
+
 The board in the animations is the
 [RoyalBlue54L Feather](https://www.crowdsupply.com/lords-boards/royalblue54l-feather)
 by Lord's Boards, one of KiCad's demo projects (see [Credits](#credits));
