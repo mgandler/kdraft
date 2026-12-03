@@ -64,6 +64,9 @@ pub struct Settings {
     pub recent_colors: Vec<String>,
     pub window: Option<WindowGeom>,
     pub left_width: Option<f32>,
+    /// Height of the Pages section in the left panel; `None`: as many
+    /// whole page rows as fit into the upper part of the panel.
+    pub pages_height: Option<f32>,
     pub inspector_width: Option<f32>,
     pub dock_height: Option<f32>,
     /// Open dock tab (`issues`, `log`), `None`: closed.
@@ -76,7 +79,7 @@ pub struct Settings {
     pub extra: Map<String, Value>,
 }
 
-const KNOWN: [&str; 14] = [
+const KNOWN: [&str; 15] = [
     "theme",
     "recent",
     "show_grid",
@@ -85,6 +88,7 @@ const KNOWN: [&str; 14] = [
     "recent_colors",
     "window",
     "left_width",
+    "pages_height",
     "inspector_width",
     "dock_height",
     "dock",
@@ -163,6 +167,7 @@ impl Settings {
             }
         }
         s.left_width = f32_of(v, "left_width");
+        s.pages_height = f32_of(v, "pages_height");
         s.inspector_width = f32_of(v, "inspector_width");
         s.dock_height = f32_of(v, "dock_height");
         s.dock = v
@@ -232,6 +237,7 @@ impl Settings {
         }
         for (k, v) in [
             ("left_width", self.left_width),
+            ("pages_height", self.pages_height),
             ("inspector_width", self.inspector_width),
             ("dock_height", self.dock_height),
         ] {
@@ -422,6 +428,7 @@ mod tests {
             maximized: true,
         });
         s.left_width = Some(300.0);
+        s.pages_height = Some(412.0);
         s.dock = Some("log".into());
         s.tools.insert("note".into(), "tool.callout_bom".into());
         s.docs.insert(

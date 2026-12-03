@@ -941,6 +941,22 @@ Commands that miss an input now ask for it or take a default:
   quietly (waiting jobs are cancelled when the document changes); 3D
   renders use one worker slot per picture.
 
+## Pages panel (2026-12-03)
+
+- Reported by the user: a new page could not be moved between the BOM
+  pages. Cause: the drop test ("is the pointer over the list?") used the
+  rectangle of the scrolled content, not of the visible list, so drops
+  were ignored once the list had scrolled by more than its visible
+  height. The page list and the item tree now test the visible rectangle.
+- A dragged page or item held at the upper or lower edge scrolls the list.
+- The line between Pages and Items is a handle (drag; double-click for the
+  automatic height); `pages_height` in the settings, never more than the
+  pages need.
+- Tests: `a_page_is_dropped_in_a_scrolled_list`,
+  `dragging_a_page_to_the_edge_scrolls_the_list`,
+  `the_pages_section_can_be_made_taller` (kittest); checked headless at
+  1200 x 760 with user board B (7 pages). Not yet tried by a person.
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and

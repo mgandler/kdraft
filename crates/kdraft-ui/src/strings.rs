@@ -36,6 +36,8 @@ pub const ABOUT: &str = "Fabrication and assembly drawing sets for KiCad boards.
 pub const PAGES: &str = "Pages";
 pub const ITEMS: &str = "Items";
 pub const ADD_PAGE: &str = "Add page";
+pub const PAGES_SPLIT_TIP: &str =
+    "Drag to give the pages more or less room; double-click for the automatic height";
 pub const NO_ITEMS: &str = "No items on this page.";
 pub const HIDE: &str = "Hide";
 pub const SHOW: &str = "Show";

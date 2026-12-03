@@ -128,6 +128,8 @@ pub struct App {
     pub page_entries: Vec<[f32; 4]>,
     /// The visible part of the page list in the last frame, same form.
     pub page_list: [f32; 4],
+    /// The handle between Pages and Items in the last frame, same form.
+    pub pages_split: [f32; 4],
     pub messages: Vec<Message>,
     pub banner: Option<String>,
     pub prompt: Option<(Prompt, String)>,
@@ -413,6 +415,7 @@ impl App {
             page_drag: Default::default(),
             page_entries: Vec::new(),
             page_list: [0.0; 4],
+            pages_split: [0.0; 4],
             messages: Vec::new(),
             banner: None,
             prompt: None,

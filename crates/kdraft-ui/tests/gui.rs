@@ -383,6 +383,164 @@ fn the_current_page_is_scrolled_into_view() {
     assert_eq!(current(h.state()), 0);
 }
 
+/// A session with `extra` empty pages after the fixture's own, the last
+/// page current (so the page list is scrolled to its end).
+fn many_pages(extra: usize) -> Harness<'static, App> {
+    let mut h = harness(session());
+    h.run_steps(3);
+    for _ in 0..extra {
+        h.state_mut().cmd("page.add", serde_json::json!({}));
+    }
+    let last = h.state().s.doc().pages.last().unwrap().id.0.clone();
+    h.state_mut()
+        .cmd("page.select", serde_json::json!({"page": last}));
+    h.run_steps(4);
+    h
+}
+
+fn page_ids(app: &App) -> Vec<String> {
+    app.s.doc().pages.iter().map(|p| p.id.0.clone()).collect()
+}
+
+/// A page can be dropped between two others when the list is scrolled
+/// (the drop used to be ignored once the list had scrolled by more than
+/// its own height, for example between the last pages of a long set).
+#[test]
+fn a_page_is_dropped_in_a_scrolled_list() {
+    let mut h = many_pages(8);
+    let before = page_ids(h.state());
+    let n = before.len();
+    let l = h.state().page_list;
+    let first = entry(h.state(), 0);
+    assert!(
+        first.max.y < l[1],
+        "the list must be scrolled past its first page"
+    );
+    // Drag the last page up to between the two pages before it.
+    let from = entry(h.state(), n - 1).center();
+    let (a, b) = (entry(h.state(), n - 3), entry(h.state(), n - 2));
+    let to = egui::pos2(from.x, (a.center().y + b.center().y) / 2.0);
+    assert!(
+        to.y > l[1] && to.y < l[3],
+        "the drop position must be in view"
+    );
+    h.hover_at(from);
+    h.step();
+    h.drag_at(from);
+    h.step();
+    for k in 1..=4 {
+        h.hover_at(from + (to - from) * (k as f32 / 4.0));
+        h.step();
+    }
+    h.drop_at(to);
+    h.run_steps(3);
+    let mut want = before.clone();
+    let moved = want.remove(n - 1);
+    want.insert(n - 2, moved);
+    assert_eq!(page_ids(h.state()), want);
+    assert_eq!(current(h.state()), n - 2, "the moved page stays current");
+}
+
+/// Holding a dragged page at the upper edge of the list scrolls the list,
+/// so the page can be carried past the rows in view and dropped there.
+#[test]
+fn dragging_a_page_to_the_edge_scrolls_the_list() {
+    let mut h = many_pages(8);
+    let before = page_ids(h.state());
+    let n = before.len();
+    let l = h.state().page_list;
+    assert!(entry(h.state(), 0).max.y < l[1]);
+    let from = entry(h.state(), n - 1).center();
+    let edge = egui::pos2(from.x, l[1] + 6.0);
+    h.hover_at(from);
+    h.step();
+    h.drag_at(from);
+    h.step();
+    h.hover_at(egui::pos2(from.x, (from.y + edge.y) / 2.0));
+    h.step();
+    h.hover_at(edge);
+    for _ in 0..200 {
+        h.step();
+        if entry(h.state(), 0).min.y >= l[1] - 1.0 {
+            break;
+        }
+    }
+    assert!(
+        entry(h.state(), 0).min.y >= l[1] - 1.0,
+        "the list did not scroll back to its first page"
+    );
+    // Drop between the first and the second page.
+    let (a, b) = (entry(h.state(), 0), entry(h.state(), 1));
+    let to = egui::pos2(from.x, (a.center().y + b.center().y) / 2.0);
+    h.hover_at(to);
+    h.step();
+    h.drop_at(to);
+    h.run_steps(3);
+    let mut want = before.clone();
+    let moved = want.remove(n - 1);
+    want.insert(1, moved);
+    assert_eq!(page_ids(h.state()), want);
+}
+
+/// The line under the Pages section is a handle: dragging it down shows
+/// more pages and is remembered, double-clicking returns to the automatic
+/// height.
+#[test]
+fn the_pages_section_can_be_made_taller() {
+    let mut h = many_pages(8);
+    assert_eq!(h.state().settings.pages_height, None);
+    let visible = |app: &App| app.page_list[3] - app.page_list[1];
+    let auto = visible(h.state());
+    let s = h.state().pages_split;
+    let grip = egui::pos2((s[0] + s[2]) / 2.0, (s[1] + s[3]) / 2.0);
+    let to = grip + egui::vec2(0.0, 220.0);
+    h.hover_at(grip);
+    h.step();
+    h.drag_at(grip);
+    h.step();
+    for k in 1..=4 {
+        h.hover_at(grip + (to - grip) * (k as f32 / 4.0));
+        h.step();
+    }
+    h.drop_at(to);
+    h.run_steps(3);
+    let set = h.state().settings.pages_height.expect("height remembered");
+    assert!(
+        (visible(h.state()) - auto - 220.0).abs() < 12.0,
+        "{} vs {auto}",
+        visible(h.state())
+    );
+    // The handle follows.
+    let s2 = h.state().pages_split;
+    assert!(((s2[1] + s2[3]) / 2.0 - to.y).abs() < 6.0);
+    // Never taller than the pages need: with few pages the stored height
+    // is kept, but the section ends below its last page.
+    let mut few = harness(session());
+    few.state_mut().settings.pages_height = Some(set + 400.0);
+    few.run_steps(3);
+    let n = few.state().s.doc().pages.len();
+    let last = entry(few.state(), n - 1);
+    assert!(few.state().page_list[3] - last.max.y < 24.0);
+    // Double-click: automatic again.
+    let s = h.state().pages_split;
+    let grip = egui::pos2((s[0] + s[2]) / 2.0, (s[1] + s[3]) / 2.0);
+    h.hover_at(grip);
+    h.step();
+    // The harness steps in quarter seconds and gives press and release a
+    // frame each, so two clicks are half a second apart: allow for that.
+    h.ctx
+        .options_mut(|o| o.input_options.max_double_click_delay = 2.0);
+    for _ in 0..2 {
+        h.drag_at(grip);
+        h.step();
+        h.drop_at(grip);
+        h.step();
+    }
+    h.run_steps(3);
+    assert_eq!(h.state().settings.pages_height, None);
+    assert!((visible(h.state()) - auto).abs() < 2.0);
+}
+
 /// M3 upkeep: toolbar actions disabled when they cannot apply (same rule
 /// as the engine), new view settings in the properties panel, and the new
 /// item kinds (dimensions, notes) get canvas textures.

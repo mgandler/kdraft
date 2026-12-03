@@ -26,21 +26,69 @@ impl App {
         // the whole rect, or the panel collapses to its minimum width
         // every frame and cannot be resized.
         ui.allocate_rect(full, Sense::hover());
-        // Whole page rows only: no half-cut entry at the bottom; no more
-        // room than the pages need.
+        // Never more room than the pages need. By default whole page rows
+        // only, in the upper part of the panel; the line under the section
+        // can be dragged to give the pages more or less room.
         let header = 34.0;
         let row = crate::ui_left::PAGE_ROW + 4.0;
-        let max_h = (full.height() * 0.42).clamp(140.0, 420.0);
         let n = self.s.doc().pages.len().max(1) as f32;
-        let fit_rows = ((max_h - header) / row).floor().max(1.0);
-        let pages_h = header + row * n.min(fit_rows) + 8.0;
+        let needed = header + row * n + 8.0;
+        let (lo, hi) = pages_height_range(full.height());
+        let pages_h = match self.settings.pages_height {
+            Some(h) => h.clamp(lo, hi).min(needed),
+            None => {
+                let max_h = (full.height() * 0.42).clamp(140.0, 420.0);
+                let fit_rows = ((max_h - header) / row).floor().max(1.0);
+                header + row * n.min(fit_rows) + 8.0
+            }
+        };
         let top = Rect::from_min_size(full.min, Vec2::new(full.width(), pages_h));
         let bottom = Rect::from_min_max(Pos2::new(full.min.x, top.max.y), full.max);
         let t = self.tokens();
         let mut a = ui.new_child(egui::UiBuilder::new().max_rect(top.shrink2(Vec2::new(8.0, 4.0))));
         self.pages_list(&mut a);
-        ui.painter()
-            .hline(full.x_range(), top.max.y, Stroke::new(1.0, t.border));
+        // The dividing line is a handle: drag to resize, double-click for
+        // the automatic height.
+        let grip = Rect::from_center_size(
+            Pos2::new(full.center().x, top.max.y),
+            Vec2::new(full.width(), 8.0),
+        );
+        let r = ui
+            .interact(
+                grip,
+                egui::Id::unique("pages-split"),
+                Sense::click_and_drag(),
+            )
+            .on_hover_text(S::PAGES_SPLIT_TIP);
+        if r.hovered() || r.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+        }
+        if r.double_clicked() {
+            if self.settings.pages_height.take().is_some() {
+                self.save_settings_soon();
+            }
+        } else if r.dragged() && ui.input(|i| i.pointer.is_decidedly_dragging()) {
+            // Only a real drag: a press that turns out to be a click (or
+            // the first half of a double-click) must not set a height.
+            if let Some(p) = r.interact_pointer_pos() {
+                let h = (p.y - full.min.y).clamp(lo, hi);
+                if self
+                    .settings
+                    .pages_height
+                    .is_none_or(|v| (v - h).abs() > 0.5)
+                {
+                    self.settings.pages_height = Some(h);
+                    self.save_settings_soon();
+                }
+            }
+        }
+        self.pages_split = [grip.min.x, grip.min.y, grip.max.x, grip.max.y];
+        let line = if r.hovered() || r.dragged() {
+            Stroke::new(2.0, t.accent)
+        } else {
+            Stroke::new(1.0, t.border)
+        };
+        ui.painter().hline(full.x_range(), top.max.y, line);
         let mut b =
             ui.new_child(egui::UiBuilder::new().max_rect(bottom.shrink2(Vec2::new(8.0, 4.0))));
         self.item_tree(&mut b);
@@ -64,8 +112,11 @@ impl App {
         let mut entries = Vec::new();
         let mut menu_for: Option<usize> = None;
         let mut rename_start: Option<usize> = None;
-        let mut list_rect = ui.available_rect_before_wrap();
-        let visible = list_rect;
+        // The part of the panel the list is seen through. The scroll area's
+        // own rectangle moves with the content, so it must not be used to
+        // decide whether the pointer is over the list.
+        let visible = ui.available_rect_before_wrap();
+        let dragging_page = self.page_drag.dragging().is_some();
         // When another page becomes current (PageUp/PageDown, a command, a
         // check that was clicked), its row is scrolled into view.
         let seen_id = egui::Id::unique("pages-current-seen");
@@ -78,7 +129,9 @@ impl App {
             .id_salt("pages-scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                list_rect = ui.max_rect();
+                if dragging_page {
+                    edge_scroll(ui, visible);
+                }
                 for i in 0..n {
                     let page = &self.s.doc().pages[i];
                     let pid = page.id.clone();
@@ -258,12 +311,11 @@ impl App {
                     Some(r) => r.0 - 1.0,
                     None => rows.last().map_or(0.0, |r| r.1 + 1.0),
                 };
-                w::insertion_line(
-                    ui.painter(),
-                    list_rect.left() + 2.0,
-                    list_rect.right() - 2.0,
-                    y,
-                );
+                // The line can lie outside the visible rows while the list
+                // scrolls under the pointer.
+                if visible.expand(2.0).y_range().contains(y) {
+                    w::insertion_line(ui.painter(), visible.left() + 2.0, visible.right() - 2.0, y);
+                }
                 let title = self
                     .s
                     .doc()
@@ -274,7 +326,7 @@ impl App {
                 w::drag_ghost(ui.ctx(), p, &title);
             }
             if ui.input(|i| i.pointer.any_released()) {
-                let over = p.filter(|p| list_rect.expand(20.0).contains(*p));
+                let over = p.filter(|p| visible.expand(20.0).contains(*p));
                 let ins = over.map(|p| crate::pages::insertion_index(&rows, p.y));
                 acts.extend(self.page_drag.released(ins, n));
             }
@@ -349,12 +401,16 @@ impl App {
         let mut link_pick: Option<kdraft_doc::Id> = None;
         let mut menu_row: Option<usize> = None;
         let mut drag_start: Option<usize> = None;
-        let mut list_rect = ui.available_rect_before_wrap();
+        // As for the pages: the visible part, not the scrolled content.
+        let visible = ui.available_rect_before_wrap();
+        let dragging_item = self.tree_drag.is_some();
         egui::ScrollArea::vertical()
             .id_salt("tree-scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                list_rect = ui.max_rect();
+                if dragging_item {
+                    edge_scroll(ui, visible);
+                }
                 for (k, row) in rows.iter().enumerate() {
                     let wd = ui.available_width();
                     let (rect, _) = ui.allocate_exact_size(Vec2::new(wd, TREE_ROW), Sense::hover());
@@ -498,12 +554,9 @@ impl App {
                     Some(r) => r.0,
                     None => rects.last().map_or(0.0, |r| r.1),
                 };
-                w::insertion_line(
-                    ui.painter(),
-                    list_rect.left() + 2.0,
-                    list_rect.right() - 2.0,
-                    y,
-                );
+                if visible.expand(2.0).y_range().contains(y) {
+                    w::insertion_line(ui.painter(), visible.left() + 2.0, visible.right() - 2.0, y);
+                }
                 if let Some(row) = rows.get(from) {
                     w::drag_ghost(ui.ctx(), p, &row.name);
                 }
@@ -511,7 +564,7 @@ impl App {
             }
             if ui.input(|i| i.pointer.any_released()) {
                 self.tree_drag = None;
-                let over = p.filter(|p| list_rect.expand(20.0).contains(*p));
+                let over = p.filter(|p| visible.expand(20.0).contains(*p));
                 if let Some(p) = over {
                     let ins = crate::pages::insertion_index(&rects, p.y);
                     if let Some(z) = crate::tree::drop_z(&rows, from, ins) {
@@ -521,4 +574,39 @@ impl App {
             }
         }
     }
+}
+
+/// Smallest and largest height of the Pages section in a left panel of
+/// height `panel`: one page row at least, and room for a few item rows
+/// below it.
+fn pages_height_range(panel: f32) -> (f32, f32) {
+    let lo = 34.0 + PAGE_ROW + 4.0 + 8.0;
+    (lo, (panel - 120.0).max(lo))
+}
+
+/// While something is dragged in a list: scrolls the list when the pointer
+/// is near the upper or lower edge of its visible part, faster the closer
+/// it gets, so that a row can be carried past the rows in view. Called
+/// inside the scroll area.
+fn edge_scroll(ui: &mut egui::Ui, visible: egui::Rect) {
+    const ZONE: f32 = 28.0;
+    const MAX_STEP: f32 = 14.0;
+    let Some(p) = ui.ctx().pointer_interact_pos() else {
+        return;
+    };
+    if !visible.x_range().expand(20.0).contains(p.x) {
+        return;
+    }
+    let up = (visible.top() + ZONE - p.y) / ZONE;
+    let down = (p.y - (visible.bottom() - ZONE)) / ZONE;
+    // Positive moves the content down, which shows the rows above.
+    let step = if up > 0.0 {
+        up.min(1.5) * MAX_STEP
+    } else if down > 0.0 {
+        -down.min(1.5) * MAX_STEP
+    } else {
+        return;
+    };
+    ui.scroll_with_delta(egui::vec2(0.0, step));
+    ui.ctx().request_repaint();
 }

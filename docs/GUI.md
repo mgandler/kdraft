@@ -44,9 +44,13 @@ model (marked "NATIVE PREVIEW").
   with a dot when modified and the board file, command palette and
   light/dark toggle.
 - **Left**: Pages (thumbnails; a click anywhere selects; dragging past a
-  few pixels reorders with an insertion line and a ghost; double click
-  renames; right click: rename, duplicate, delete, move up/down, drawing
-  sheet, add) and below it the **item tree** of the current page, top-most
+  few pixels reorders with an insertion line and a ghost, and holding the
+  page at the upper or lower edge scrolls the list; double click renames;
+  right click: rename, duplicate, delete, move up/down, drawing sheet,
+  add). The line under the pages is a handle: drag it to give the pages
+  more or less room (never more than they need), double-click for the
+  automatic height; the height is kept in the settings (`pages_height`).
+  Below it the **item tree** of the current page, top-most
   first: type icon, name (default names such as "Fabrication view",
   "Drill table", "Horizontal dimension"), eye and lock toggles (shown on
   hover, or when hidden/locked). Click selects, Ctrl+click toggles,
@@ -633,8 +637,9 @@ slow frames;
    while they are open, cancel does nothing.
 3. Menus: every entry with an icon and shortcut; disabled entries greyed;
    Ctrl+K palette: type "exp pdf", Enter.
-4. Pages: click selects, drag reorders, double click renames, right click
-   menu. Item tree: click/Ctrl/Shift, F2 rename, eye and lock toggles,
+4. Pages: click selects, drag reorders (also in a scrolled list and past
+   its edge), double click renames, right click menu; the line under the
+   pages resizes the section. Item tree: click/Ctrl/Shift, F2 rename, eye and lock toggles,
    drag to restack.
 5. Canvas: rulers and grid follow zoom/pan; hover highlight; Alt-hover
    gaps; dimensions follow a dragged view without lag; a dimension can be
