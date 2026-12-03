@@ -155,6 +155,98 @@ pub struct Line2 {
     pub node: Option<usize>,
 }
 
+/// A cutting plane: a point on it and its normal, which points the way
+/// the section is seen (from the removed material into the kept one).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SectionPlane {
+    pub origin: V3,
+    pub normal: V3,
+}
+
+/// What to cut and how.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SectionRequest {
+    pub plane: SectionPlane,
+    /// Parts (indices into the model's parts) shown.
+    pub parts: Vec<usize>,
+    /// Parts drawn whole even where the plane crosses them (screws, pins,
+    /// shafts).
+    pub excluded: Vec<usize>,
+    /// Parts whose cut is made to fail (tests of the failure path only).
+    pub fail: Vec<usize>,
+}
+
+/// The cross-section of one part: closed outlines in the drawing plane
+/// (even-odd: holes are loops inside loops).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CutFace {
+    pub part: usize,
+    pub loops: Vec<Vec<[f64; 2]>>,
+}
+
+/// A section view's lines, cut faces and what went wrong.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SectionResult {
+    pub lines: Vec<Line2>,
+    pub faces: Vec<CutFace>,
+    pub warnings: Vec<String>,
+    /// Parts whose cut failed (drawn uncut).
+    pub failed: Vec<usize>,
+}
+
+/// Joins polylines that share end points into one closed loop (the edges
+/// of a wire, in any order and direction).
+pub fn join_loop(mut pieces: Vec<Vec<[f64; 2]>>) -> Vec<[f64; 2]> {
+    let close = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6;
+    if pieces.is_empty() {
+        return Vec::new();
+    }
+    let mut out = pieces.remove(0);
+    while !pieces.is_empty() {
+        let end = out[out.len() - 1];
+        let Some(i) = pieces
+            .iter()
+            .position(|p| close(p[0], end) || close(p[p.len() - 1], end))
+        else {
+            // Not connected (should not happen in a wire): append anyway.
+            let p = pieces.remove(0);
+            out.extend(p);
+            continue;
+        };
+        let mut p = pieces.remove(i);
+        if !close(p[0], end) {
+            p.reverse();
+        }
+        out.extend(p.into_iter().skip(1));
+    }
+    if out.len() > 1 && close(out[0], out[out.len() - 1]) {
+        out.pop();
+    }
+    out
+}
+
+/// Area enclosed by a loop (positive counter-clockwise).
+pub fn loop_area(l: &[[f64; 2]]) -> f64 {
+    let n = l.len();
+    (0..n)
+        .map(|i| {
+            let (a, b) = (l[i], l[(i + 1) % n]);
+            a[0] * b[1] - b[0] * a[1]
+        })
+        .sum::<f64>()
+        / 2.0
+}
+
+/// The view a section is seen in: looking along the plane's normal, with
+/// `up` (a direction in the plane) as the drawing's up.
+pub fn section_view(plane: &SectionPlane, up: V3) -> View {
+    let w = scale(norm(plane.normal), -1.0);
+    let v = norm(sub(up, scale(w, dot(up, w))));
+    View {
+        basis: [cross(v, w), v, w],
+    }
+}
+
 /// Which way a view was drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {

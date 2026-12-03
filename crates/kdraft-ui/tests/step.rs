@@ -1,7 +1,9 @@
 //! The editor with STEP models: opening a STEP file makes a drawing set,
 //! the inspector's model view section changes a view, a dimension tool
 //! snaps to a circle's centre, Insert > Model view adds a model to a
-//! board document, and a changed STEP file is read again.
+//! board document, a changed STEP file is read again, and the section
+//! view tool draws a cutting line, places the section and the inspector
+//! and the cutting-line handles change it.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -167,4 +169,119 @@ fn insert_model_view_in_a_board_document() {
     assert_eq!(h.state().s.doc().models().len(), 1);
     let v = model_views(h.state())[0].clone();
     assert!(v.crop.is_some());
+}
+
+fn screen(a: &App, p: kdraft_board::geom::Point) -> egui::Pos2 {
+    let s = a.camera.to_screen(p);
+    let o = a.canvas_origin;
+    egui::pos2((o.x + s.x) as f32, (o.y + s.y) as f32)
+}
+
+fn section_view(a: &App) -> Option<kdraft_doc::View> {
+    model_views(a).into_iter().find(|v| v.section().is_some())
+}
+
+#[test]
+fn section_tool_inspector_and_cutting_line_handles() {
+    use kdraft_board::geom::Point;
+    let dir = tempfile::tempdir().unwrap();
+    let step = dir.path().join("plate.step");
+    std::fs::copy(fixture("plate.step"), &step).unwrap();
+    let mut h = harness(Session::empty().unwrap());
+    h.run_steps(2);
+    h.state_mut().open_at_start(step);
+    wait(&mut h, "document", |a| a.s.doc_path().is_some());
+    h.state_mut().run_named("fit_page");
+    h.run_steps(3);
+    let front = model_views(h.state())[0].clone();
+    assert_eq!(front.model_view().unwrap().orientation, "front");
+    let map = h.state().s.models.transform(&front).unwrap();
+
+    // The tool is enabled with a model view on the page.
+    let e = h.state().entry("tool.section").unwrap();
+    assert!(h.state().enabled(&e));
+    h.state_mut().run_id("tool.section");
+    h.run_steps(2);
+    // A cutting line through the hole (x = 20), drawn slightly off
+    // vertical: it snaps to vertical. The section placed to the left.
+    let (a, b) = (map.to_sheet([20.0, -2.0]), map.to_sheet([20.3, 8.0]));
+    let p0 = screen(h.state(), a);
+    click(&mut h, p0);
+    let p1 = screen(h.state(), b);
+    click(&mut h, p1);
+    let at = Point::new(a.x - 40.0, (a.y + b.y) / 2.0);
+    let p2 = screen(h.state(), at);
+    click(&mut h, p2);
+    let sv = section_view(h.state()).expect("a section view");
+    let sec = sv.section().unwrap();
+    assert_eq!(sec.parent, front.id.0);
+    assert_eq!(sec.letter, "A");
+    assert!(
+        (sec.from[0] - 20.0).abs() < 0.2 && (sec.to[0] - sec.from[0]).abs() < 1e-9,
+        "{sec:?}"
+    );
+    // Seen to the left (first angle: placed on that side).
+    assert!(sv.at.x < front.at.x);
+    let n = sec.normal2();
+    assert!(n[0] < -0.99, "{n:?}");
+    assert_eq!(h.state().s.selection.items, vec![sv.id.clone()]);
+
+    // The inspector: flip, offset, letter.
+    h.run_steps(3);
+    h.get_by_label("Section");
+    h.get_by_label("Parts not cut");
+    h.get_by_label("Flip side").click();
+    h.run_steps(3);
+    assert!(section_view(h.state()).unwrap().section().unwrap().flip);
+    h.get_by_label("sec-offset").click();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.event(egui::Event::Text("3".into()));
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    let sec = section_view(h.state()).unwrap().section().unwrap();
+    assert!((sec.offset - 3.0).abs() < 1e-9, "{sec:?}");
+    let r = h.state().s.models.section_of(&sv).unwrap();
+    // Flipped (seen towards +x) and moved 3 mm along that direction.
+    assert!((r.plane.origin[0] - 23.0).abs() < 1e-6, "{:?}", r.plane);
+
+    // Undo goes back one step at a time.
+    h.state_mut().run_named("undo");
+    h.run_steps(2);
+    assert_eq!(
+        section_view(h.state()).unwrap().section().unwrap().offset,
+        0.0
+    );
+
+    // The cutting-line handle: drag the whole line 5 mm to the right
+    // (in the parent's drawing plane).
+    h.state_mut()
+        .cmd("select.set", json!({ "ids": [front.id.0] }));
+    h.run_steps(3);
+    let sec = section_view(h.state()).unwrap().section().unwrap();
+    let (la, lb) = sec.line();
+    let mid = map.to_sheet([(la[0] + lb[0]) / 2.0, (la[1] + lb[1]) / 2.0]);
+    let to = map.to_sheet([(la[0] + lb[0]) / 2.0 + 5.0, (la[1] + lb[1]) / 2.0]);
+    let (m0, m1) = (screen(h.state(), mid), screen(h.state(), to));
+    h.hover_at(m0);
+    h.step();
+    h.drag_at(m0);
+    h.step();
+    for k in 1..=6 {
+        h.hover_at(m0 + (m1 - m0) * (k as f32 / 6.0));
+        h.step();
+    }
+    h.drop_at(m1);
+    h.run_steps(2);
+    let s2 = section_view(h.state()).unwrap().section().unwrap();
+    assert!(
+        (s2.from[0] - sec.from[0] - 5.0).abs() < 0.3,
+        "{s2:?} {sec:?}"
+    );
+    assert!((s2.to[0] - s2.from[0]).abs() < 1e-6);
+    // One undo step for the drag.
+    h.state_mut().run_named("undo");
+    h.run_steps(2);
+    let s3 = section_view(h.state()).unwrap().section().unwrap();
+    assert!((s3.from[0] - sec.from[0]).abs() < 1e-9);
 }

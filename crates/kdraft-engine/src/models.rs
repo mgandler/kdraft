@@ -12,7 +12,7 @@ use kdraft_doc::{View, ViewKind};
 use kdraft_render::dl::{Color, HAlign, Item, Path as DlPath, Stroke, VAlign};
 use kdraft_render::view::ViewMap;
 use kdraft_step::model::{Model, V3};
-use kdraft_step::project::{Line2, Method, Orientation, Seg2, View as Proj};
+use kdraft_step::project::{Line2, Method, Orientation, SectionPlane, Seg2, View as Proj};
 use kdraft_step::{Backend, Step, ViewRequest};
 
 static WORKER: RwLock<Option<PathBuf>> = RwLock::new(None);
@@ -79,6 +79,89 @@ pub struct ModelSet {
     pub errors: HashMap<String, String>,
     /// Content boxes in view coordinates, per model, orientation and nodes.
     boxes: Mutex<HashMap<String, Option<[f64; 4]>>>,
+    /// Section views resolved against their parents, by view id.
+    pub sections: RwLock<HashMap<String, ResolvedSection>>,
+}
+
+/// A section view's plane and orientation, worked out from its parent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedSection {
+    pub parent: String,
+    pub plane: SectionPlane,
+    /// The section view's up direction (in the plane).
+    pub up: V3,
+    pub letter: String,
+    /// Parts (indices) drawn whole.
+    pub excluded: Vec<usize>,
+    /// Hatch spacing on paper, mm.
+    pub hatch: f64,
+    /// The cutting line in the parent's drawing plane (offset applied)
+    /// and the viewing direction there.
+    pub line: ([f64; 2], [f64; 2]),
+    pub normal2: [f64; 2],
+}
+
+impl ResolvedSection {
+    pub fn proj(&self) -> Proj {
+        kdraft_step::project::section_view(&self.plane, self.up)
+    }
+}
+
+/// Resolves a section definition against its parent's orientation: the
+/// plane holds the cutting line and the parent's viewing direction; it is
+/// seen along its normal; the section view's up is chosen so that the
+/// cutting line keeps its direction on paper (like an adjacent
+/// orthographic view).
+pub fn resolve_section(
+    sec: &kdraft_doc::modelview::Section,
+    parent: &Proj,
+    m: &Model,
+    parent_mv: &ModelView,
+) -> ResolvedSection {
+    use kdraft_step::model::{add3, scale3};
+    let [u, v, w] = parent.basis;
+    let (a, b) = sec.line();
+    let n2 = sec.normal2();
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let l = (dx * dx + dy * dy).sqrt().max(1e-12);
+    let l2 = [dx / l, dy / l];
+    let in3 = |p: [f64; 2]| add3(scale3(u, p[0]), scale3(v, p[1]));
+    let lv = in3(l2);
+    let d = in3(n2);
+    // Sheet up of the section view: the component of (0, 1) along the
+    // line keeps the line's 3D direction, the one along the viewing
+    // direction becomes the parent's depth.
+    let up = add3(scale3(lv, l2[1]), scale3(w, n2[1]));
+    let up = if kdraft_step::model::dot(up, up) < 1e-12 {
+        w
+    } else {
+        up
+    };
+    let excluded = m
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| {
+            sec.exclude
+                .iter()
+                .any(|p| m.path(*i) == *p || m.path(*i).starts_with(&format!("{p}/")))
+        })
+        .filter_map(|(_, n)| n.part)
+        .collect();
+    let _ = parent_mv;
+    ResolvedSection {
+        parent: sec.parent.clone(),
+        plane: SectionPlane {
+            origin: in3(a),
+            normal: d,
+        },
+        up,
+        letter: sec.letter.clone(),
+        excluded,
+        hatch: sec.hatch,
+        line: (a, b),
+        normal2: n2,
+    }
 }
 
 impl ModelSet {
@@ -114,6 +197,60 @@ impl ModelSet {
         self.loaded.get(id)
     }
 
+    /// Works out every section view of `doc` again (after an edit);
+    /// returns the section views whose crop should be refitted.
+    pub fn refresh_sections(&self, doc: &kdraft_doc::Document) -> Vec<kdraft_doc::Id> {
+        let views: Vec<&View> = doc.pages.iter().flat_map(|p| p.views()).collect();
+        let mut map = HashMap::new();
+        for v in &views {
+            let Some(sec) = v.section() else { continue };
+            let Some(parent) = views.iter().find(|p| p.id.0 == sec.parent) else {
+                continue;
+            };
+            let Some((l, pmv, _)) = self.view_of(parent) else {
+                continue;
+            };
+            let Some(pp) = self.proj_of(parent, &pmv) else {
+                continue;
+            };
+            map.insert(v.id.0.clone(), resolve_section(&sec, &pp, &l.model, &pmv));
+        }
+        let mut changed = Vec::new();
+        if let Ok(mut g) = self.sections.write() {
+            for (id, r) in &map {
+                if g.get(id) != Some(r) {
+                    changed.push(kdraft_doc::Id(id.clone()));
+                }
+            }
+            *g = map;
+        }
+        changed
+    }
+
+    pub fn section_of(&self, v: &View) -> Option<ResolvedSection> {
+        self.sections.read().ok()?.get(&v.id.0).cloned()
+    }
+
+    /// Sections whose parent is `v`.
+    pub fn sections_of(&self, v: &View) -> Vec<ResolvedSection> {
+        let mut out: Vec<ResolvedSection> = self
+            .sections
+            .read()
+            .map(|g| g.values().filter(|s| s.parent == v.id.0).cloned().collect())
+            .unwrap_or_default();
+        out.sort_by(|a, b| a.letter.cmp(&b.letter));
+        out
+    }
+
+    /// The projection of a model view: its orientation, or for a section
+    /// view the one worked out from its parent.
+    pub fn proj_of(&self, v: &View, mv: &ModelView) -> Option<Proj> {
+        if mv.orientation == "section" {
+            return self.section_of(v).map(|s| s.proj());
+        }
+        Some(Proj::of(orientation(mv)))
+    }
+
     /// The model, options and leaf nodes of a model view.
     pub fn view_of(&self, v: &View) -> Option<(Arc<Loaded>, ModelView, Vec<usize>)> {
         if v.kind != ViewKind::Model {
@@ -127,13 +264,24 @@ impl ModelSet {
 
     /// The view's content box in view coordinates (x right, y up, mm at
     /// 1:1): min x, min y, max x, max y.
-    fn content(&self, l: &Loaded, mv: &ModelView, nodes: &[usize]) -> Option<[f64; 4]> {
-        let o = orientation(mv);
-        let key = format!("{}|{:?}|{:?}", l.key, o, mv.nodes);
+    fn content(
+        &self,
+        l: &Loaded,
+        mv: &ModelView,
+        nodes: &[usize],
+        p: &Proj,
+        cut: Option<&SectionPlane>,
+    ) -> Option<[f64; 4]> {
+        let key = format!("{}|{:?}|{:?}|{:?}", l.key, p, mv.nodes, cut);
         if let Some(b) = self.boxes.lock().ok().and_then(|g| g.get(&key).copied()) {
             return b;
         }
-        let p = Proj::of(o);
+        // Sections: what lies beyond the plane, and where triangle edges
+        // cross it.
+        let side = |q: V3| match cut {
+            Some(c) => kdraft_step::model::dot(kdraft_step::model::sub(q, c.origin), c.normal),
+            None => 1.0,
+        };
         let mut b = [
             f64::INFINITY,
             f64::INFINITY,
@@ -144,14 +292,40 @@ impl ModelSet {
             let Some(part) = l.model.nodes[*n].part.and_then(|i| l.model.parts.get(i)) else {
                 continue;
             };
-            for q in &part.positions {
-                let (xy, _) = p.project([f64::from(q[0]), f64::from(q[1]), f64::from(q[2])]);
+            let pos = |i: u32| {
+                let q = part.positions[i as usize];
+                [f64::from(q[0]), f64::from(q[1]), f64::from(q[2])]
+            };
+            let mut add = |q: V3| {
+                let (xy, _) = p.project(q);
                 b = [
                     b[0].min(xy[0]),
                     b[1].min(xy[1]),
                     b[2].max(xy[0]),
                     b[3].max(xy[1]),
                 ];
+            };
+            if cut.is_none() {
+                for q in &part.positions {
+                    add([f64::from(q[0]), f64::from(q[1]), f64::from(q[2])]);
+                }
+                continue;
+            }
+            for t in &part.triangles {
+                for k in 0..3 {
+                    let (qa, qb) = (pos(t[k]), pos(t[(k + 1) % 3]));
+                    let (sa, sb) = (side(qa), side(qb));
+                    if sa >= 0.0 {
+                        add(qa);
+                    }
+                    if (sa < 0.0) != (sb < 0.0) {
+                        let f = sa / (sa - sb);
+                        add(kdraft_step::model::add3(
+                            qa,
+                            kdraft_step::model::scale3(kdraft_step::model::sub(qb, qa), f),
+                        ));
+                    }
+                }
             }
         }
         let r = (b[0] <= b[2]).then_some(b);
@@ -166,7 +340,9 @@ impl ModelSet {
     /// placement, frames, links and dimensions work as for board views.
     pub fn fit_crop(&self, v: &View) -> Option<BBox> {
         let (l, mv, nodes) = self.view_of(v)?;
-        let b = self.content(&l, &mv, &nodes)?;
+        let p = self.proj_of(v, &mv)?;
+        let cut = self.section_of(v).map(|s| s.plane);
+        let b = self.content(&l, &mv, &nodes, &p, cut.as_ref())?;
         Some(BBox {
             min: Point::new(b[0], -b[3]),
             max: Point::new(b[2], -b[1]),
@@ -182,7 +358,7 @@ impl ModelSet {
         };
         Some(SheetMap {
             map: ViewMap::new(v, crop),
-            proj: Proj::of(orientation(&mv)),
+            proj: self.proj_of(v, &mv)?,
             crop,
         })
     }
@@ -338,12 +514,21 @@ impl kdraft_render::page::ModelDrawer for Drawer {
         let mut out = Vec::new();
         let mut warnings = Vec::new();
         let ink = Color::BLACK;
+        let mut method_used = None;
+        if let Some(sec) = self.set.section_of(v) {
+            // A section draws its own shaded picture, of what lies beyond
+            // the plane; the whole model's would show through its gaps.
+            let (o, w) = draw_section(&l, &mv, &nodes, &sec, &map, styles, v.scale);
+            out.extend(o);
+            warnings.extend(w);
+            out.extend(cutting_lines(&self.set, v, &map, styles).0);
+            return (out, warnings);
+        }
         if mv.shaded() {
             if let Some(img) = shaded(&l.model, &nodes, &map) {
                 out.push(Item::Image(img));
             }
         }
-        let mut method_used = None;
         if mv.lines() {
             match view_lines(&l, &mv, &nodes) {
                 Ok(r) => {
@@ -366,8 +551,12 @@ impl kdraft_render::page::ModelDrawer for Drawer {
                 Err(e) => warnings.push(format!("model view: {e}")),
             }
         }
-        // Label: what and how.
-        if let Some(b) = Some(map.map.frame) {
+        let (cuts, cut_box) = cutting_lines(&self.set, v, &map, styles);
+        // Label: what and how, below the cutting lines' letters.
+        if let Some(mut b) = Some(map.map.frame) {
+            if let Some(c) = cut_box {
+                b.max.y = b.max.y.max(c.max.y + 0.5);
+            }
             let how = match method_used {
                 Some(Method::Exact) => ", exact hidden lines",
                 Some(Method::Mesh) => ", hidden lines from the mesh",
@@ -386,8 +575,285 @@ impl kdraft_render::page::ModelDrawer for Drawer {
                 VAlign::Top,
             ));
         }
+        out.extend(cuts);
         (out, warnings)
     }
+}
+
+/// The section of a section view (memory cache, disk cache, else cut by
+/// the kernel in the worker).
+pub fn section_result(
+    l: &Loaded,
+    nodes: &[usize],
+    sec: &ResolvedSection,
+) -> Result<Arc<kdraft_step::project::SectionResult>, String> {
+    static SECTIONS: Mutex<Option<HashMap<String, Arc<kdraft_step::project::SectionResult>>>> =
+        Mutex::new(None);
+    let parts: Vec<usize> = nodes
+        .iter()
+        .filter_map(|n| l.model.nodes[*n].part)
+        .collect();
+    let req = kdraft_step::project::SectionRequest {
+        plane: sec.plane,
+        parts,
+        excluded: sec.excluded.clone(),
+        fail: Vec::new(),
+    };
+    let key = format!("{}|{:?}|{:?}", l.key, req, sec.up);
+    if let Some(r) = SECTIONS
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref()?.get(&key).cloned())
+    {
+        return Ok(r);
+    }
+    let r = step()
+        .section(&l.path, &l.key, &req, sec.up, &mut |p| set_progress(Some(p)))
+        .map_err(|e| match e {
+            kdraft_step::StepError::Timeout { secs, .. } => format!(
+                "section views need the exact path; this model is too large (stopped after {secs} s)"
+            ),
+            e => e.to_string(),
+        });
+    set_progress(None);
+    let r = Arc::new(r?);
+    if let Ok(mut g) = SECTIONS.lock() {
+        let m = g.get_or_insert_with(HashMap::new);
+        if m.len() > 32 {
+            m.clear();
+        }
+        m.insert(key, Arc::clone(&r));
+    }
+    Ok(r)
+}
+
+/// A section view: shaded picture (shaded styles), cut faces filled
+/// (shaded styles) and hatched, the visible (and hidden) lines of what
+/// remains, the label "SECTION A-A".
+fn draw_section(
+    l: &Loaded,
+    mv: &ModelView,
+    nodes: &[usize],
+    sec: &ResolvedSection,
+    map: &SheetMap,
+    styles: &Styles,
+    scale: f64,
+) -> (Vec<Item>, Vec<String>) {
+    let mut out = Vec::new();
+    let mut warnings = Vec::new();
+    let ink = Color::BLACK;
+    match section_result(l, nodes, sec) {
+        Ok(r) => {
+            if mv.shaded() {
+                if let Some(img) = shaded_cut(&l.model, nodes, map, &sec.plane) {
+                    out.push(Item::Image(img));
+                }
+            }
+            let (vis_w, hid_w) = mv.widths;
+            // Cut faces: fill (shaded), hatch, then the outline wide.
+            for f in &r.faces {
+                let loops: Vec<Vec<Point>> = f
+                    .loops
+                    .iter()
+                    .map(|lp| lp.iter().map(|p| map.to_sheet(*p)).collect())
+                    .collect();
+                if mv.shaded() {
+                    let node = l.model.nodes.iter().position(|n| n.part == Some(f.part));
+                    let c = node
+                        .and_then(|n| l.model.color_of(n))
+                        .unwrap_or([0.75, 0.75, 0.78]);
+                    let mut path = DlPath::new();
+                    for lp in &loops {
+                        path.cmds.extend(DlPath::polyline(lp, true).cmds);
+                    }
+                    let ch = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+                    out.push(Item::Path(kdraft_render::dl::PathItem {
+                        path,
+                        stroke: None,
+                        fill: Some(kdraft_render::dl::Fill {
+                            color: Color::rgb(ch(c[0]), ch(c[1]), ch(c[2])),
+                            even_odd: true,
+                        }),
+                    }));
+                }
+                let (angle, factor) = kdraft_render::hatch::pattern(f.part);
+                let rot = map.map.rotation;
+                for (a, b) in kdraft_render::hatch::hatch(&loops, angle + rot, sec.hatch * factor) {
+                    out.push(Item::stroked(
+                        DlPath::line(a, b),
+                        Stroke::solid(hid_w.min(0.18), ink),
+                    ));
+                }
+                for lp in &loops {
+                    out.push(Item::stroked(
+                        DlPath::polyline(lp, true),
+                        Stroke::solid(vis_w, ink),
+                    ));
+                }
+            }
+            if mv.lines() {
+                for line in &r.lines {
+                    if !line.visible && !mv.shows_hidden() {
+                        continue;
+                    }
+                    let stroke = if line.visible {
+                        Stroke::solid(vis_w, ink)
+                    } else {
+                        let mut s = Stroke::solid(hid_w, ink);
+                        s.dash = Some(vec![hid_w * 8.0, hid_w * 5.0]);
+                        s
+                    };
+                    out.push(Item::stroked(path_of(&line.seg, map), stroke));
+                }
+            }
+            for w in &r.warnings {
+                // "part 3: ..." -> the part's name.
+                let named = match w.strip_prefix("part ").and_then(|x| x.split_once(':')) {
+                    Some((i, rest)) => {
+                        let i: usize = i.parse().unwrap_or(usize::MAX);
+                        let name = l
+                            .model
+                            .nodes
+                            .iter()
+                            .position(|n| n.part == Some(i))
+                            .map(|n| l.model.path(n))
+                            .unwrap_or_else(|| format!("part {i}"));
+                        format!("section {}: {name}:{rest}", sec.letter)
+                    }
+                    None => format!("section {}: {w}", sec.letter),
+                };
+                warnings.push(named);
+            }
+        }
+        Err(e) => {
+            out.push(kdraft_render::page::text(
+                &e,
+                map.map.frame.center(),
+                styles.text_height,
+                HAlign::Center,
+                VAlign::Center,
+            ));
+            warnings.push(format!("section {}: {e}", sec.letter));
+        }
+    }
+    let b = map.map.frame;
+    out.push(kdraft_render::page::text(
+        &format!(
+            "SECTION {0}-{0}  {1}",
+            sec.letter,
+            kdraft_render::view::scale_label(scale)
+        ),
+        Point::new(b.center().x, b.max.y + 1.5),
+        styles.text_height,
+        HAlign::Center,
+        VAlign::Top,
+    ));
+    (out, warnings)
+}
+
+/// The cutting lines of the sections of `v` (ISO 128-44 style): a narrow
+/// long-dash dotted line, wide at its ends and where it turns, arrows in
+/// the viewing direction, the letter at both ends.
+fn cutting_lines(
+    set: &ModelSet,
+    v: &View,
+    map: &SheetMap,
+    styles: &Styles,
+) -> (Vec<Item>, Option<BBox>) {
+    let mut out = Vec::new();
+    let mut pts: Vec<Point> = Vec::new();
+    let ink = Color::BLACK;
+    for sec in set.sections_of(v) {
+        let (a, b) = (map.to_sheet(sec.line.0), map.to_sheet(sec.line.1));
+        let len = a.dist(b);
+        if len < 1e-6 {
+            continue;
+        }
+        let u = Point::new((b.x - a.x) / len, (b.y - a.y) / len);
+        // Viewing direction on the sheet.
+        let n0 = map.to_sheet(sec.line.0);
+        let n1 = map.to_sheet([
+            sec.line.0[0] + sec.normal2[0],
+            sec.line.0[1] + sec.normal2[1],
+        ]);
+        let nl = n0.dist(n1).max(1e-12);
+        let n = Point::new((n1.x - n0.x) / nl, (n1.y - n0.y) / nl);
+        let mut thin = Stroke::solid(0.18, ink);
+        thin.dash = Some(vec![12.0, 2.0, 0.5, 2.0]);
+        out.push(Item::stroked(DlPath::line(a, b), thin));
+        let wide = 0.7;
+        let end = 5.0f64.min(len / 3.0);
+        for (p, dir) in [(a, u), (b, Point::new(-u.x, -u.y))] {
+            let q = Point::new(p.x + dir.x * end, p.y + dir.y * end);
+            out.push(Item::stroked(DlPath::line(p, q), Stroke::solid(wide, ink)));
+            // Arrow at the outer end, pointing in the viewing direction.
+            let tail = Point::new(p.x + dir.x * 1.5, p.y + dir.y * 1.5);
+            let tip = Point::new(tail.x + n.x * 6.0, tail.y + n.y * 6.0);
+            out.push(Item::stroked(
+                DlPath::line(tail, tip),
+                Stroke::solid(0.35, ink),
+            ));
+            let back = Point::new(tip.x - n.x * 2.5, tip.y - n.y * 2.5);
+            let side = Point::new(-n.y * 0.9, n.x * 0.9);
+            let head = vec![
+                tip,
+                Point::new(back.x + side.x, back.y + side.y),
+                Point::new(back.x - side.x, back.y - side.y),
+            ];
+            out.push(Item::filled(DlPath::polyline(&head, true), ink));
+            // The letter beyond the arrow's tip, outside the line's end.
+            let h = styles.text_height * 1.4;
+            let at = Point::new(
+                tip.x + n.x * h * 0.6 - dir.x * h * 0.6,
+                tip.y + n.y * h * 0.6 - dir.y * h * 0.6,
+            );
+            pts.extend([
+                p,
+                tip,
+                Point::new(at.x - h, at.y - h),
+                Point::new(at.x + h, at.y + h),
+            ]);
+            out.push(kdraft_render::page::text(
+                &sec.letter,
+                at,
+                styles.text_height * 1.4,
+                HAlign::Center,
+                VAlign::Center,
+            ));
+        }
+    }
+    (out, BBox::from_points(pts))
+}
+
+/// The shaded picture of a section: the parts beyond the plane only
+/// (triangles wholly in front of it are left out).
+fn shaded_cut(
+    m: &Model,
+    nodes: &[usize],
+    map: &SheetMap,
+    plane: &SectionPlane,
+) -> Option<kdraft_render::dl::ImageItem> {
+    let mut clipped = m.clone();
+    for p in &mut clipped.parts {
+        let side = |i: u32| {
+            let q = p.positions[i as usize];
+            kdraft_step::model::dot(
+                kdraft_step::model::sub(
+                    [f64::from(q[0]), f64::from(q[1]), f64::from(q[2])],
+                    plane.origin,
+                ),
+                plane.normal,
+            )
+        };
+        let kept: Vec<[u32; 3]> = p
+            .triangles
+            .iter()
+            .filter(|t| t.iter().all(|i| side(*i) >= -1e-6))
+            .copied()
+            .collect();
+        p.triangles = kept;
+    }
+    shaded(&clipped, nodes, map)
 }
 
 fn placeholder(v: &View, why: &str, styles: &Styles) -> Vec<Item> {

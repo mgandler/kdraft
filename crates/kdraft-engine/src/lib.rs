@@ -9,7 +9,7 @@ mod commands;
 pub mod commands_callout;
 mod commands_geom;
 mod commands_link;
-mod commands_model;
+pub mod commands_model;
 mod commands_net;
 mod commands_style;
 pub mod enable;

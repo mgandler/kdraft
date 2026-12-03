@@ -533,3 +533,269 @@ fn write_demo_model() {
     )
     .unwrap();
 }
+
+// ------------------------------------------------------------ sections
+
+use kdraft_step::project::{loop_area, SectionPlane, SectionRequest, SectionResult};
+
+fn section(
+    s: &Step,
+    name: &str,
+    origin: [f64; 3],
+    normal: [f64; 3],
+    up: [f64; 3],
+    exclude: &[&str],
+    fail: &[&str],
+) -> (kdraft_step::Model, SectionResult) {
+    let path = fixtures().join(name);
+    let (m, key) = s.import(&path, &mut |_| {}).unwrap();
+    let part_of = |n: &str| {
+        m.nodes
+            .iter()
+            .find(|x| x.name == n)
+            .and_then(|x| x.part)
+            .unwrap_or_else(|| panic!("no part {n}"))
+    };
+    let req = SectionRequest {
+        plane: SectionPlane { origin, normal },
+        parts: (0..m.parts.len()).collect(),
+        excluded: exclude.iter().map(|n| part_of(n)).collect(),
+        fail: fail.iter().map(|n| part_of(n)).collect(),
+    };
+    let r = s.section(&path, &key, &req, up, &mut |_| {}).unwrap();
+    (m, r)
+}
+
+fn part_name(m: &kdraft_step::Model, part: usize) -> String {
+    m.nodes
+        .iter()
+        .find(|n| n.part == Some(part))
+        .map(|n| n.name.clone())
+        .unwrap_or_default()
+}
+
+/// Net area of a cut face (outer loops minus holes, even-odd).
+fn net_area(loops: &[Vec<[f64; 2]>]) -> f64 {
+    let mut a: Vec<f64> = loops.iter().map(|l| loop_area(l).abs()).collect();
+    a.sort_by(|x, y| y.total_cmp(x));
+    // Fixtures here have no nested holes inside cut faces but the plate's.
+    a.iter().sum()
+}
+
+#[test]
+fn section_through_the_plate_and_beside_its_hole() {
+    let t = tempfile::tempdir().unwrap();
+    let s = step(t.path());
+    // Plate 40 x 20 x 6, hole r 4 at (20, 10). A plane x = 20 through the
+    // hole leaves two strips of 6 x 6 mm: 72 mm2 in two loops.
+    let (_, r) = section(
+        &s,
+        "plate.step",
+        [20.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0],
+        &[],
+        &[],
+    );
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    assert_eq!(r.faces.len(), 1);
+    let f = &r.faces[0];
+    assert_eq!(f.loops.len(), 2, "{:?}", f.loops);
+    assert!(
+        (net_area(&f.loops) - 72.0).abs() < 0.01,
+        "{}",
+        net_area(&f.loops)
+    );
+    // Beside the hole (x = 10): one loop of 20 x 6.
+    let (_, r) = section(
+        &s,
+        "plate.step",
+        [10.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0],
+        &[],
+        &[],
+    );
+    assert_eq!(r.faces[0].loops.len(), 1);
+    assert!((net_area(&r.faces[0].loops) - 120.0).abs() < 0.01);
+    // The kept half is the far side: what is drawn lies at x >= 10,
+    // seen from -x; the lines span the plate's 20 x 6 face.
+    let xs: Vec<f64> = r
+        .lines
+        .iter()
+        .flat_map(|l| l.seg.points(0.01))
+        .map(|p| p[0])
+        .collect();
+    let w = xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+        - xs.iter().cloned().fold(f64::INFINITY, f64::min);
+    assert!((w - 20.0).abs() < 0.01, "{w}");
+}
+
+#[test]
+fn section_of_the_assembly_and_an_excluded_part() {
+    let t = tempfile::tempdir().unwrap();
+    let s = step(t.path());
+    // Through post_1 (x = 0.6 in) only: base and post_1 are cut.
+    let x = 0.6 * 25.4;
+    let (m, r) = section(
+        &s,
+        "assembly.step",
+        [x, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0],
+        &[],
+        &[],
+    );
+    let mut cut: Vec<String> = r.faces.iter().map(|f| part_name(&m, f.part)).collect();
+    cut.sort();
+    assert_eq!(cut, vec!["base", "post_1"]);
+    // The post's cut is 0.25 in wide and 0.8 in high.
+    let post = r
+        .faces
+        .iter()
+        .find(|f| part_name(&m, f.part) == "post_1")
+        .unwrap();
+    assert!((net_area(&post.loops) - 0.25 * 0.8 * 645.16).abs() < 0.05);
+    // post_1 excluded: drawn whole, no cut face.
+    let (m, r) = section(
+        &s,
+        "assembly.step",
+        [x, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0],
+        &["post_1"],
+        &[],
+    );
+    let cut: Vec<String> = r.faces.iter().map(|f| part_name(&m, f.part)).collect();
+    assert_eq!(cut, vec!["base"]);
+    // A failing cut is reported and the part drawn whole.
+    let (m, r) = section(
+        &s,
+        "assembly.step",
+        [x, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0],
+        &[],
+        &["base"],
+    );
+    assert_eq!(r.failed.len(), 1);
+    assert_eq!(part_name(&m, r.failed[0]), "base");
+    assert!(r.warnings[0].contains("drawn uncut"), "{:?}", r.warnings);
+    assert!(!r.lines.is_empty());
+}
+
+#[test]
+fn section_through_the_heat_sink_fins() {
+    let t = tempfile::tempdir().unwrap();
+    let s = step(t.path());
+    // y = 44 crosses the five fins (2.4 x 25 mm each), the board, the
+    // header body (between its two pin rows), the choke, two standoffs and
+    // two screws.
+    let (m, r) = section(
+        &s,
+        "controller-module.step",
+        [0.0, 44.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        &[],
+        &[],
+    );
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    let mut cut: Vec<String> = r.faces.iter().map(|f| part_name(&m, f.part)).collect();
+    cut.sort();
+    assert_eq!(
+        cut,
+        vec![
+            "board",
+            "choke",
+            "header_body",
+            "heat_sink",
+            "screw_3",
+            "screw_4",
+            "standoff_3",
+            "standoff_4"
+        ]
+    );
+    let sink = r
+        .faces
+        .iter()
+        .find(|f| part_name(&m, f.part) == "heat_sink")
+        .unwrap();
+    assert_eq!(sink.loops.len(), 5);
+    assert!(
+        (net_area(&sink.loops) - 5.0 * 2.4 * 25.0).abs() < 0.05,
+        "{}",
+        net_area(&sink.loops)
+    );
+    // Screws excluded: no cut faces for them, still drawn.
+    let (m, r) = section(
+        &s,
+        "controller-module.step",
+        [0.0, 44.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        &["screw_3", "screw_4"],
+        &[],
+    );
+    assert!(r
+        .faces
+        .iter()
+        .all(|f| !part_name(&m, f.part).starts_with("screw")));
+}
+
+/// Times of section views on the fixtures and (when KDRAFT_STEP_REF names
+/// the folder of the public test models) on those; prints, asserts
+/// nothing about time.
+#[test]
+#[ignore]
+fn section_timings() {
+    let t = tempfile::tempdir().unwrap();
+    let s = step(t.path());
+    let mut files: Vec<PathBuf> = ["plate.step", "assembly.step", "controller-module.step"]
+        .iter()
+        .map(|f| fixtures().join(f))
+        .collect();
+    if let Some(d) = std::env::var_os("KDRAFT_STEP_REF") {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(d)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.extension().is_some_and(|e| {
+                    e.eq_ignore_ascii_case("step") || e.eq_ignore_ascii_case("stp")
+                })
+            })
+            .collect();
+        v.sort();
+        files.extend(v);
+    }
+    for path in files {
+        let (m, key) = s.import(&path, &mut |_| {}).unwrap();
+        let c = m.bbox.center();
+        let edges: usize = m.parts.iter().map(|p| p.edges.len()).sum();
+        let req = SectionRequest {
+            plane: SectionPlane {
+                origin: c,
+                normal: [1.0, 0.0, 0.0],
+            },
+            parts: (0..m.parts.len()).collect(),
+            excluded: vec![],
+            fail: vec![],
+        };
+        let t0 = std::time::Instant::now();
+        let r = s.section(&path, &key, &req, [0.0, 0.0, 1.0], &mut |_| {});
+        let dt = t0.elapsed();
+        match r {
+            Ok(r) => eprintln!(
+                "{}: {} parts, {edges} edges: section in {dt:.2?}: {} cut faces, {} failed, {} lines; {:?}",
+                path.file_name().unwrap().to_string_lossy(),
+                m.parts.len(),
+                r.faces.len(),
+                r.failed.len(),
+                r.lines.len(),
+                r.warnings.iter().take(3).collect::<Vec<_>>()
+            ),
+            Err(e) => eprintln!("{}: error after {dt:.2?}: {e}", path.display()),
+        }
+    }
+}

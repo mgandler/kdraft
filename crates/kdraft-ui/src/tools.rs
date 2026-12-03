@@ -102,6 +102,9 @@ pub enum ToolKind {
     /// Shows the net under the pointer; click ticks it in Net groups,
     /// Shift+click adds it to the group being edited.
     NetPick,
+    /// Section view: two clicks draw the cutting line across a model
+    /// view, a third places the section on one side of it.
+    Section,
 }
 
 impl ToolKind {
@@ -112,6 +115,7 @@ impl ToolKind {
             ToolKind::DimLinear(_)
                 | ToolKind::DimRadius { .. }
                 | ToolKind::DimOrdinate
+                | ToolKind::Section
                 | ToolKind::Callout(_)
         )
     }
@@ -197,6 +201,34 @@ pub enum Placement {
         at: Point,
         variant: CalloutTool,
     },
+    /// A cutting line from `a` to `b` (sheet points) and where the section
+    /// view goes.
+    Section {
+        a: Point,
+        b: Point,
+        at: Point,
+    },
+}
+
+/// Angle within which a cutting line snaps to horizontal or vertical,
+/// degrees.
+pub const SECTION_SNAP_DEG: f64 = 3.0;
+
+/// The end of a cutting line from `a` towards `p`: horizontal or vertical
+/// when within [`SECTION_SNAP_DEG`], or whichever is nearer with `force`
+/// (Shift).
+pub fn constrain_line(a: Point, p: Point, force: bool) -> Point {
+    let (dx, dy) = (p.x - a.x, p.y - a.y);
+    let ang = dy.atan2(dx).to_degrees().rem_euclid(180.0);
+    let near_h = ang.min(180.0 - ang);
+    let near_v = (ang - 90.0).abs();
+    if (force && near_h <= near_v) || near_h < SECTION_SNAP_DEG {
+        Point::new(p.x, a.y)
+    } else if force || near_v < SECTION_SNAP_DEG {
+        Point::new(a.x, p.y)
+    } else {
+        p
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -227,8 +259,10 @@ pub struct Tool {
     pub stage: Stage,
     /// Last pointer position (sheet mm), for previews.
     pub pointer: Option<Point>,
-    /// Polyline points so far.
+    /// Polyline points so far (section: the cutting line's ends).
     pub poly: Vec<Point>,
+    /// Shift is held (constrains cutting lines).
+    pub shift: bool,
 }
 
 /// Smallest dimension offset the tool produces, sheet mm.
@@ -287,6 +321,7 @@ impl Tool {
             stage: Stage::Start,
             pointer: None,
             poly: Vec::new(),
+            shift: false,
         }
     }
 
@@ -314,6 +349,28 @@ impl Tool {
         self.pointer = Some(p);
         use ToolKind as K;
         match self.kind {
+            K::Section => {
+                match self.poly.len() {
+                    0 => {
+                        self.poly.push(p);
+                        self.stage = Stage::One(None, p);
+                        Out::Hint("click the other end of the cutting line (Shift: horizontal or vertical)")
+                    }
+                    1 => {
+                        let b = constrain_line(self.poly[0], p, self.shift);
+                        if b.dist(self.poly[0]) < 1e-3 {
+                            return Out::Nothing;
+                        }
+                        self.poly.push(b);
+                        Out::Hint("click on the side the section is seen from to place it")
+                    }
+                    _ => {
+                        let (a, b) = (self.poly[0], self.poly[1]);
+                        self.poly.clear();
+                        self.done(Placement::Section { a, b, at: p })
+                    }
+                }
+            }
             K::Select | K::Pan | K::NetPick => Out::Nothing,
             K::View(kind) => self.done(Placement::View { kind, at: p }),
             K::Table(kind) => self.done(Placement::Table { kind, at: p }),
@@ -505,6 +562,9 @@ impl Tool {
             (K::DimLinear(_), Stage::Start) => "pick the first anchor",
             (K::DimLinear(_), Stage::One(..)) => "pick the second anchor",
             (K::DimLinear(_), Stage::Two(..)) => "click to set the offset",
+            (K::Section, _) => {
+                "click across a model view: the cutting line's two ends, then the side"
+            }
             (K::DimRadius { .. }, Stage::Start) => "pick a hole, arc or circle",
             (K::DimRadius { .. }, _) => "click to set the leader direction",
             (K::DimOrdinate, Stage::Start) => "pick the datum",

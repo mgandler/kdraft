@@ -153,7 +153,7 @@ impl ModelView {
         for c in args {
             let a0 = c.args().first().and_then(Value::atom_text);
             let ok = match (c.head(), a0) {
-                (Some("orientation"), Some(s)) if ORIENTATIONS.contains(&s) => {
+                (Some("orientation"), Some(s)) if ORIENTATIONS.contains(&s) || s == "section" => {
                     m.orientation = s.into();
                     true
                 }
@@ -269,6 +269,202 @@ impl View {
     }
 }
 
+pub const SECTION: &str = "section";
+
+/// A section view (a model view whose orientation is `section`): cut at
+/// a plane given by a line in its parent model view's drawing plane.
+/// `(section (parent "id") (from x y) (to x y) (letter "A") (flip yes)
+/// (offset d) (exclude "asm/screw_1" ...) (hatch 2.5))`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Section {
+    /// The parent model view.
+    pub parent: String,
+    /// The cutting line, in the parent's drawing plane (mm at 1:1, x
+    /// right, y up).
+    pub from: [f64; 2],
+    pub to: [f64; 2],
+    pub letter: String,
+    /// Seen from the other side (the default looks to the left of
+    /// from -> to).
+    pub flip: bool,
+    /// The plane moved along its normal, mm.
+    pub offset: f64,
+    /// Node paths drawn whole, not cut.
+    pub exclude: Vec<String>,
+    /// Hatch spacing on paper, mm.
+    pub hatch: f64,
+    pub extra: Vec<Value>,
+}
+
+pub const HATCH_DEFAULT: f64 = 2.5;
+
+impl Default for Section {
+    fn default() -> Self {
+        Section {
+            parent: String::new(),
+            from: [0.0, 0.0],
+            to: [1.0, 0.0],
+            letter: "A".into(),
+            flip: false,
+            offset: 0.0,
+            exclude: Vec::new(),
+            hatch: HATCH_DEFAULT,
+            extra: Vec::new(),
+        }
+    }
+}
+
+impl Section {
+    pub fn from_value(v: &Value) -> Section {
+        let mut s = Section::default();
+        for c in v.args() {
+            let a0 = c.args().first().and_then(Value::atom_text);
+            let pt = || match (c.f64_at(1), c.f64_at(2)) {
+                (Ok(x), Ok(y)) if x.is_finite() && y.is_finite() => Some([x, y]),
+                _ => None,
+            };
+            let ok = match (c.head(), a0) {
+                (Some("parent"), Some(p)) => {
+                    s.parent = p.to_string();
+                    true
+                }
+                (Some("from"), _) => pt().map(|p| s.from = p).is_some(),
+                (Some("to"), _) => pt().map(|p| s.to = p).is_some(),
+                (Some("letter"), Some(l)) if !l.is_empty() => {
+                    s.letter = l.to_string();
+                    true
+                }
+                (Some("flip"), Some(f)) => {
+                    s.flip = f == "yes";
+                    true
+                }
+                (Some("offset"), _) => match c.f64_at(1) {
+                    Ok(d) if d.is_finite() => {
+                        s.offset = d;
+                        true
+                    }
+                    _ => false,
+                },
+                (Some("exclude"), _) => {
+                    s.exclude = c
+                        .args()
+                        .iter()
+                        .filter_map(Value::atom_text)
+                        .map(str::to_string)
+                        .collect();
+                    true
+                }
+                (Some("hatch"), _) => match c.f64_at(1) {
+                    Ok(h) if h > 0.0 && h < 50.0 => {
+                        s.hatch = h;
+                        true
+                    }
+                    _ => false,
+                },
+                _ => false,
+            };
+            if !ok {
+                s.extra.push(c.clone());
+            }
+        }
+        s
+    }
+
+    pub fn to_value(&self) -> Value {
+        let num = |v: f64| Value::num(v).unwrap_or_else(|_| Value::int(0));
+        let mut o = vec![
+            Value::sym(SECTION),
+            Value::list([Value::sym("parent"), Value::str(&self.parent)]),
+            Value::list([Value::sym("from"), num(self.from[0]), num(self.from[1])]),
+            Value::list([Value::sym("to"), num(self.to[0]), num(self.to[1])]),
+            Value::list([Value::sym("letter"), Value::str(&self.letter)]),
+        ];
+        if self.flip {
+            o.push(Value::list([Value::sym("flip"), Value::sym("yes")]));
+        }
+        if self.offset != 0.0 {
+            o.push(Value::list([Value::sym("offset"), num(self.offset)]));
+        }
+        if !self.exclude.is_empty() {
+            let mut l = vec![Value::sym("exclude")];
+            l.extend(self.exclude.iter().map(Value::str));
+            o.push(Value::list(l));
+        }
+        if self.hatch != HATCH_DEFAULT {
+            o.push(Value::list([Value::sym("hatch"), num(self.hatch)]));
+        }
+        o.extend(self.extra.iter().cloned());
+        Value::list(o)
+    }
+
+    /// The cutting line moved by the offset along its normal (towards the
+    /// viewing side), in the parent's drawing plane.
+    pub fn line(&self) -> ([f64; 2], [f64; 2]) {
+        let n = self.normal2();
+        let d = [n[0] * self.offset, n[1] * self.offset];
+        (
+            [self.from[0] + d[0], self.from[1] + d[1]],
+            [self.to[0] + d[0], self.to[1] + d[1]],
+        )
+    }
+
+    /// The viewing direction in the parent's drawing plane: the left
+    /// normal of from -> to, or the right one when flipped.
+    pub fn normal2(&self) -> [f64; 2] {
+        let (dx, dy) = (self.to[0] - self.from[0], self.to[1] - self.from[1]);
+        let l = (dx * dx + dy * dy).sqrt().max(1e-12);
+        let n = [-dy / l, dx / l];
+        if self.flip {
+            [-n[0], -n[1]]
+        } else {
+            n
+        }
+    }
+}
+
+impl View {
+    /// The section definition of a section view.
+    pub fn section(&self) -> Option<Section> {
+        self.extra
+            .iter()
+            .find(|v| v.is(SECTION))
+            .map(Section::from_value)
+    }
+
+    pub fn set_section(&mut self, s: &Section) {
+        let at = self.extra.iter().position(|v| v.is(SECTION));
+        self.extra.retain(|v| !v.is(SECTION));
+        let i = at.unwrap_or(self.extra.len()).min(self.extra.len());
+        self.extra.insert(i, s.to_value());
+    }
+}
+
+/// The next free section letter of a document: A ... Z, then AA, AB ...;
+/// I, O, Q are skipped (ISO practice, they read as numbers).
+pub fn next_letter(doc: &Document) -> String {
+    let used: Vec<String> = doc
+        .pages
+        .iter()
+        .flat_map(|p| p.views())
+        .filter_map(|v| v.section().map(|s| s.letter))
+        .collect();
+    let letters: Vec<char> = ('A'..='Z').filter(|c| !"IOQ".contains(*c)).collect();
+    let k = letters.len();
+    // A, B, ... Z, AA, AB ...: bijective base 23.
+    (1usize..)
+        .map(|mut i| {
+            let mut s = Vec::new();
+            while i > 0 {
+                i -= 1;
+                s.push(letters[i % k]);
+                i /= k;
+            }
+            s.iter().rev().collect::<String>()
+        })
+        .find(|l| !used.contains(l))
+        .unwrap_or_else(|| "A".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -302,6 +498,51 @@ mod tests {
         let r = ModelView::from_value(&bad);
         assert_eq!(r.style, "visible");
         assert_eq!(r.extra.len(), 1);
+    }
+
+    #[test]
+    fn section_round_trip_and_letters() {
+        let s = Section {
+            parent: "v1".into(),
+            from: [1.5, -2.0],
+            to: [10.0, -2.0],
+            letter: "B".into(),
+            flip: true,
+            offset: 0.75,
+            exclude: vec!["asm/screw_1".into()],
+            hatch: 3.0,
+            extra: Vec::new(),
+        };
+        assert_eq!(Section::from_value(&s.to_value()), s);
+        let d = Section {
+            parent: "v".into(),
+            ..Default::default()
+        };
+        assert_eq!(Section::from_value(&d.to_value()), d);
+        // Left of from -> to, the other way when flipped.
+        assert_eq!(d.normal2(), [-0.0, 1.0]);
+        assert_eq!(
+            Section {
+                flip: true,
+                ..d.clone()
+            }
+            .normal2(),
+            [0.0, -1.0]
+        );
+        let o = Section {
+            offset: 2.0,
+            ..d.clone()
+        };
+        assert_eq!(o.line().0, [0.0, 2.0]);
+        // A document: old files read unchanged, a section view round trips.
+        let text = "(kdraft (version 1) (source (board \"\")) (page (id \"p\") (size A3 420 297) (view (id \"v2\") (kind model) (side front) (scale 1) (at 0 0) (layers) (model \"m1\" (orientation section)) (section (parent \"v1\") (from 0 0) (to 10 0) (letter \"A\")))))";
+        let doc = Document::parse(text).unwrap();
+        let v = doc.pages[0].views().next().unwrap();
+        assert_eq!(v.section().unwrap().letter, "A");
+        assert_eq!(v.model_view().unwrap().orientation, "section");
+        let back = Document::parse(&doc.to_text().unwrap()).unwrap();
+        assert_eq!(back, doc);
+        assert_eq!(next_letter(&doc), "B");
     }
 
     #[test]

@@ -29,6 +29,10 @@ pub enum HandleKind {
     DimText,
     /// The anchored end of a callout's leader.
     CalloutAnchor,
+    /// A section view's cutting line (drawn in its parent): end 0 or 1.
+    SectionEnd(usize),
+    /// A section view's whole cutting line.
+    SectionLine,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -69,6 +73,9 @@ impl EditHandle {
             HandleKind::DimAnchor(_) => "Dimension end anchor".into(),
             HandleKind::DimText => "Dimension text".into(),
             HandleKind::CalloutAnchor => "Callout anchor".into(),
+            HandleKind::SectionEnd(0) => "Cutting line start".into(),
+            HandleKind::SectionEnd(_) => "Cutting line end".into(),
+            HandleKind::SectionLine => "Cutting line".into(),
         }
     }
 }

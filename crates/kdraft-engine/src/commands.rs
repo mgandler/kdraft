@@ -918,31 +918,40 @@ fn movable(s: &Session, pi: usize, ids: Vec<Id>) -> R<Vec<Id>> {
 /// `ids` plus the dimensions and callouts anchored to views among them
 /// (on any page), which go with their view when it is deleted, copied or
 /// moved to another page.
+/// Items that go with `ids`: dimensions and callouts of their views, and
+/// section views of their model views (with theirs), to a fixed point.
 pub(crate) fn with_dependents(doc: &kdraft_doc::Document, ids: &[Id]) -> Vec<Id> {
-    let views: Vec<&Id> = ids
-        .iter()
-        .filter(|id| {
-            doc.pages
-                .iter()
-                .any(|p| matches!(p.item(id), Some(Item::View(_))))
-        })
-        .collect();
     let mut out = ids.to_vec();
-    for p in &doc.pages {
-        for it in &p.items {
-            let v = match it {
-                Item::Dimension(d) => d.view.as_ref(),
-                Item::Callout(c) => c.view.as_ref(),
-                _ => None,
-            };
-            if let (Some(v), Some(id)) = (v, it.id()) {
-                if views.contains(&v) && !out.contains(id) {
-                    out.push(id.clone());
+    loop {
+        let views: Vec<Id> = out
+            .iter()
+            .filter(|id| {
+                doc.pages
+                    .iter()
+                    .any(|p| matches!(p.item(id), Some(Item::View(_))))
+            })
+            .cloned()
+            .collect();
+        let n = out.len();
+        for p in &doc.pages {
+            for it in &p.items {
+                let v = match it {
+                    Item::Dimension(d) => d.view.clone(),
+                    Item::Callout(c) => c.view.clone(),
+                    Item::View(v) => v.section().map(|s| Id(s.parent)),
+                    _ => None,
+                };
+                if let (Some(v), Some(id)) = (v, it.id()) {
+                    if views.contains(&v) && !out.contains(id) {
+                        out.push(id.clone());
+                    }
                 }
             }
         }
+        if out.len() == n {
+            return out;
+        }
     }
-    out
 }
 
 fn translate_all(s: &mut Session, pi: usize, ids: &[Id], d: Point) -> R<Outcome> {
@@ -1374,7 +1383,14 @@ fn item_duplicate(s: &mut Session, a: DupArgs) -> R<Outcome> {
     let (pi, ids) = ids_arg(s, a.ids)?;
     let off = p(a.offset.unwrap_or([DUPLICATE_OFFSET, DUPLICATE_OFFSET]))?;
     let page = s.doc().pages[pi].id.clone();
-    let all = with_dependents(s.doc(), &ids);
+    // Section views stay with their parent: not copied along.
+    let all: Vec<Id> = with_dependents(s.doc(), &ids)
+        .into_iter()
+        .filter(|id| {
+            ids.contains(id)
+                || !matches!(s.find_item(id).map(|x| x.1), Some(Item::View(v)) if v.section().is_some())
+        })
+        .collect();
     let (d, new) = ops::copy_items(s.doc(), &all, &page, off, &mut Id::new_v4)?;
     s.set_doc(d);
     select_items(s, pi, new[..ids.len()].to_vec());

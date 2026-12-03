@@ -84,7 +84,103 @@ impl App {
                     }]
                 })
                 .unwrap_or_default(),
+            Item::View(v) if v.kind == kdraft_doc::ViewKind::Model => self.section_handles(v),
             _ => Vec::new(),
+        }
+    }
+
+    /// Cutting-line handles for a selected model view: the lines of its
+    /// section views, or a section view's own line in its parent.
+    fn section_handles(&self, v: &kdraft_doc::View) -> Vec<EditHandle> {
+        let page = self.s.current_page();
+        let find = |id: &str| page.and_then(|p| p.views().find(|x| x.id.0 == id).cloned());
+        let mut lines: Vec<(Id, kdraft_doc::View)> = Vec::new();
+        if let Some(sec) = v.section() {
+            if let Some(parent) = find(&sec.parent) {
+                lines.push((v.id.clone(), parent));
+            }
+        }
+        if let Some(p) = page {
+            for x in p.views() {
+                if x.section().is_some_and(|s| s.parent == v.id.0) {
+                    lines.push((x.id.clone(), v.clone()));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for (id, parent) in lines {
+            let Some(sv) = find(&id.0) else { continue };
+            let Some(sec) = sv.section() else { continue };
+            let Some(map) = self.s.models.transform(&parent) else {
+                continue;
+            };
+            let (a, b) = sec.line();
+            let (pa, pb) = (map.to_sheet(a), map.to_sheet(b));
+            let h = |kind, at| EditHandle {
+                item: id.clone(),
+                kind,
+                at,
+            };
+            out.push(h(HandleKind::SectionEnd(0), pa));
+            out.push(h(HandleKind::SectionEnd(1), pb));
+            out.push(h(
+                HandleKind::SectionLine,
+                Point::new((pa.x + pb.x) / 2.0, (pa.y + pb.y) / 2.0),
+            ));
+        }
+        out
+    }
+
+    /// The new cutting line (`from`, `to` before the offset) of section
+    /// view `sv` when handle `k`, picked at `start`, is dragged to `raw`.
+    fn dragged_section_line(
+        &self,
+        sv: &kdraft_doc::View,
+        k: HandleKind,
+        start: Point,
+        raw: Point,
+    ) -> Option<([f64; 2], [f64; 2])> {
+        let sec = sv.section()?;
+        let parent = self
+            .s
+            .current_page()?
+            .views()
+            .find(|x| x.id.0 == sec.parent)?
+            .clone();
+        let map = self.s.models.transform(&parent)?;
+        let inv = map.map.board_to_sheet.inverse()?;
+        let plane = |p: Point| {
+            let q = inv.apply(p);
+            [q.x, -q.y]
+        };
+        let n = sec.normal2();
+        let off = [n[0] * sec.offset, n[1] * sec.offset];
+        let (a, b) = sec.line();
+        match k {
+            HandleKind::SectionEnd(i) => {
+                // The other end stays; the dragged one snaps to horizontal
+                // or vertical (Shift: always).
+                let other = map.to_sheet(if i == 0 { b } else { a });
+                let p = crate::tools::constrain_line(other, raw, self.shift_held);
+                let q = plane(p);
+                let q = [q[0] - off[0], q[1] - off[1]];
+                let (mut from, mut to) = (sec.from, sec.to);
+                if i == 0 {
+                    from = q;
+                } else {
+                    to = q;
+                }
+                Some((from, to))
+            }
+            HandleKind::SectionLine => {
+                let (p0, p1) = (plane(start), plane(raw));
+                let d = [p1[0] - p0[0], p1[1] - p0[1]];
+                Some((
+                    [sec.from[0] + d[0], sec.from[1] + d[1]],
+                    [sec.to[0] + d[0], sec.to[1] + d[1]],
+                ))
+            }
+            _ => None,
         }
     }
 
@@ -258,6 +354,15 @@ impl App {
                     }
                 }
             }
+            (Item::View(sv), k @ (HandleKind::SectionEnd(_) | HandleKind::SectionLine)) => {
+                let Some((from, to)) = self.dragged_section_line(sv, k, e.handle.at, raw) else {
+                    return;
+                };
+                (
+                    "view.set_section",
+                    json!({ "ids": [id], "from": from, "to": to }),
+                )
+            }
             _ => return,
         };
         // An invalid intermediate state (for example a zero-size circle)
@@ -330,6 +435,9 @@ impl App {
                 HandleKind::Rotate => {
                     painter.circle(c, 4.5, t.paper, Stroke::new(1.5, t.accent));
                     painter.circle_filled(c, 1.5, t.accent);
+                }
+                HandleKind::SectionEnd(_) | HandleKind::SectionLine => {
+                    painter.circle(c, 4.5, t.paper, Stroke::new(1.5, t.accent));
                 }
                 HandleKind::DimAnchor(_) | HandleKind::CalloutAnchor => {
                     painter.circle(c, 4.5, t.paper, Stroke::new(1.5, t.anchor));

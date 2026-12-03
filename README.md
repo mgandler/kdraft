@@ -67,12 +67,13 @@ footprints) with KiCad 10.0.8 on Windows; expect rough edges.
 | Builds and passes its tests, editor window not tried | Linux |
 | Not tried | macOS; KiCad 9.0.x (`kicad-cli`); board files written by KiCad 9 are parsed and tested |
 | STEP models | Read and drawn here (CLI, exports, headless editor) from six public models and two of kdraft's own; not yet opened by a person |
+| STEP section views | Full sections drawn and checked here (tests on kdraft's own fixtures, CLI exports, headless editor, timings on public models); not yet used by a person |
 | ODB++ jobs | Read and drawn here from two public samples (Valor/PADS, Xpedition rigid-flex) and one KiCad export, compared with the KiCad board; not yet opened by a person in the editor |
 | Units | millimetres only |
 
 Not done yet: angular dimensions, ellipses, dragging table column widths,
-a layer legend item, detail and section views, DXF export, a KiCad IPC
-plugin (cross-probing), a size limit for the cache, UI languages other
+a layer legend item, detail views, half sections and local break-outs,
+DXF export, a KiCad IPC plugin (cross-probing), a size limit for the cache, UI languages other
 than English. `docs/STATUS.md` lists what works and what has been checked
 by a person; `docs/PLAN.md` holds the architecture and the roadmap.
 
@@ -111,7 +112,12 @@ by a person; `docs/PLAN.md` holds the architecture and the roadmap.
   projection group, isometric view, overall dimensions); model views can
   also sit next to board views. OpenCascade (compiled to WebAssembly)
   reads the files; hidden lines come from OpenCascade's exact removal or,
-  for large models, kdraft's own mesh-based removal. See `docs/STEP.md`.
+  for large models, kdraft's own mesh-based removal. Section views cut
+  the model at a plane to show parts hidden behind bigger ones: hatched
+  cut faces, a different hatch per part, parts left uncut on request, and
+  the cutting line with arrows and letters in the parent view (drawn in
+  the editor with the section tool, or `view.add_section`). See
+  `docs/STEP.md`.
 - **ODB++ jobs.** Instead of a `.kicad_pcb`, a drawing set can be made
   from an ODB++ job (folder, `.tgz`, `.tar`, `.zip`; File > Open,
   File > Open ODB++ job folder): outline, holes and drill table,

@@ -683,9 +683,16 @@ impl App {
     fn model_view_section(&mut self, ui: &mut egui::Ui, v: &kdraft_doc::View) {
         let Some(mv) = v.model_view() else { return };
         let id = v.id.0.clone();
+        if let Some(sec) = v.section() {
+            self.section_view_section(ui, v, &sec);
+        }
         if self.section(ui, "modelview", "Model view") {
             ui.horizontal(|ui| {
                 Self::label_row(ui, "Orientation");
+                if mv.orientation == "section" {
+                    ui.label(egui::RichText::new("section").font(text::small()));
+                    return;
+                }
                 let o = kdraft_doc::modelview::ORIENTATIONS;
                 if let Some(k) = w::dropdown(ui, "mv-orient", &mv.orientation, &o, 150.0) {
                     self.cmd(
@@ -866,6 +873,138 @@ impl App {
             }
             let list: Vec<String> = set.into_iter().collect();
             self.cmd("view.set_model", json!({ "ids": [id], "nodes": list }));
+        }
+    }
+
+    /// Section views: letter, side, plane offset, hatch spacing and the
+    /// parts drawn whole (not cut).
+    fn section_view_section(
+        &mut self,
+        ui: &mut egui::Ui,
+        v: &kdraft_doc::View,
+        sec: &kdraft_doc::modelview::Section,
+    ) {
+        let id = v.id.0.clone();
+        if self.section(ui, "sectionview", "Section") {
+            ui.horizontal(|ui| {
+                Self::label_row(ui, "Letter");
+                if let Some(t) = w::text_field_named(
+                    ui,
+                    "sec-letter",
+                    &sec.letter,
+                    60.0,
+                    "A",
+                    Some("Section letter"),
+                ) {
+                    self.cmd(
+                        "view.set_section",
+                        json!({ "ids": [id], "letter": t.trim() }),
+                    );
+                }
+                if w::button(ui, None, "Flip side", false, true)
+                    .on_hover_text("Look at the model from the other side of the cutting line")
+                    .clicked()
+                {
+                    self.cmd(
+                        "view.set_section",
+                        json!({ "ids": [id], "flip": !sec.flip }),
+                    );
+                }
+            });
+            ui.horizontal(|ui| {
+                Self::label_row(ui, "Plane offset");
+                self.num(
+                    ui,
+                    "sec-offset",
+                    Lead::Letter("O"),
+                    Some(sec.offset),
+                    "mm",
+                    (1.0, 0.1),
+                    90.0,
+                    "view.set_section",
+                    &|x| json!({ "offset": x }),
+                );
+            });
+            ui.horizontal(|ui| {
+                Self::label_row(ui, "Hatch spacing");
+                self.num(
+                    ui,
+                    "sec-hatch",
+                    Lead::Letter("S"),
+                    Some(sec.hatch),
+                    "mm",
+                    (0.5, 0.05),
+                    90.0,
+                    "view.set_section",
+                    &|x| json!({ "hatch": x.clamp(0.1, 49.0) }),
+                );
+            });
+        }
+        let Some(mv) = v.model_view() else { return };
+        let Some(l) = self.s.models.get(&mv.model).cloned() else {
+            return;
+        };
+        if !self.section(ui, "sectionparts", "Parts not cut") {
+            return;
+        }
+        let m = &l.model;
+        let excluded: std::collections::BTreeSet<String> = sec.exclude.iter().cloned().collect();
+        let mut filter = ui
+            .data_mut(|d| d.get_temp::<String>(ui.scope_id().with("sec-filter")))
+            .unwrap_or_default();
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut filter)
+                    .hint_text("Search parts")
+                    .desired_width(180.0),
+            );
+            if w::button(ui, None, "Cut all", false, !excluded.is_empty()).clicked() {
+                self.cmd("view.set_section", json!({ "ids": [id], "exclude": [] }));
+            }
+        });
+        ui.data_mut(|d| d.insert_temp(ui.scope_id().with("sec-filter"), filter.clone()));
+        let needle = filter.to_lowercase();
+        let mut toggled: Option<(String, bool)> = None;
+        egui::ScrollArea::vertical()
+            .max_height(220.0)
+            .id_salt("sec-tree")
+            .show(ui, |ui| {
+                let mut count = 0;
+                for i in 0..m.nodes.len() {
+                    if count > 400 {
+                        ui.label(
+                            egui::RichText::new("… more, narrow the search").font(text::small()),
+                        );
+                        break;
+                    }
+                    let path = m.path(i);
+                    if !needle.is_empty() && !path.to_lowercase().contains(&needle) {
+                        continue;
+                    }
+                    count += 1;
+                    let depth = path.matches('/').count();
+                    let mut c = excluded.contains(&path);
+                    ui.horizontal(|ui| {
+                        ui.add_space(depth as f32 * 12.0);
+                        if ui
+                            .checkbox(&mut c, &m.nodes[i].name)
+                            .on_hover_text("Checked: drawn whole, not cut")
+                            .changed()
+                        {
+                            toggled = Some((path.clone(), c));
+                        }
+                    });
+                }
+            });
+        if let Some((path, on)) = toggled {
+            let mut set = excluded;
+            if on {
+                set.insert(path);
+            } else {
+                set.remove(&path);
+            }
+            let list: Vec<String> = set.into_iter().collect();
+            self.cmd("view.set_section", json!({ "ids": [id], "exclude": list }));
         }
     }
 

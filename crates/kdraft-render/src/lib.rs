@@ -11,6 +11,7 @@ pub mod dl;
 mod error;
 pub mod font;
 pub mod graphic;
+pub mod hatch;
 pub mod import;
 pub mod native;
 pub mod netcopper;

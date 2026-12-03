@@ -125,6 +125,73 @@ above. The view's label says which was used ("exact hidden lines" or
 kernel.rs`) draws both fixtures in front, top, right and isometric views
 both ways and compares them on a 0.25 mm grid.
 
+### Section views
+
+A section view shows a model view's parts cut at a plane, to show parts
+that a bigger one hides. It belongs to a parent model view:
+
+- The cutting line is two points in the parent's drawing plane (model mm,
+  x right, y up). The plane holds that line and the parent's viewing
+  direction; the section is seen along the plane's normal, to the left of
+  from -> to, or to the right with flip. An offset moves the plane along
+  its normal. The letter (A, B, ... skipping I, O and Q; editable, one to
+  three letters or digits) appears at both ends of the cutting line and in
+  the label "SECTION A-A  SCALE 2:1".
+- The section is a projection of the parent: its sheet direction keeps
+  the cutting line's direction, like an adjacent orthographic view. It is
+  placed along the viewing direction (first angle) or against it (third
+  angle), further out if another item is in the way, or at the nearest
+  free place on the sheet when there is no room in projection. A
+  placement link makes it follow the parent's position and scale.
+- Geometry (worker process, exact path only): parts wholly in front of
+  the plane are left out, parts wholly behind it are drawn whole, parts
+  that cross it are intersected with the half space behind the plane
+  (`common` with a half-space solid). What remains goes through the exact
+  hidden-line removal. The faces of the cut lying in the plane become
+  closed outlines per part. Parts listed as not cut are drawn whole. A
+  part whose cut fails or gives an invalid solid is drawn uncut; the view
+  shows a warning naming it and `kdraft check` reports
+  `section-cut-failed`. The result is cached on disk with the plane, the
+  parts and the excluded parts in the key.
+- Drawing (ISO 128): cut faces get a wide outline and thin hatching;
+  neighbouring parts alternate 45 and 135 degrees and three spacings
+  (from the part index, so the same part always looks the same); the
+  spacing (default 2.5 mm on paper) is a view option. The shaded styles
+  also fill the cut faces with the part's colour, over a picture of the
+  kept side. The parent shows the cutting line: a thin long-dash dotted
+  line, wide at both ends, arrows in the viewing direction and the letter
+  at both ends. Screen, PDF, SVG and PNG draw the same display list.
+- Commands: `view.add_section` (parent, from, to, letter, flip, at) and
+  `view.set_section` (cutting line, offset, flip, letter, parts not cut,
+  hatch spacing); see `kdraft cmd list`. Removing the parent removes its
+  sections; duplicating a view does not copy its sections. A section
+  whose parent is missing (hand-edited file) is reported by `kdraft
+  check` (`section-parent`).
+- In the file: the section view is a model view with orientation
+  `section` and `(section (parent "id") (from x y) (to x y) (letter "A")
+  (flip yes) (offset d) (exclude "path" ...) (hatch 2.5))`; files without
+  sections read as before.
+
+Measured (one section through the middle of the model along x, kernel in
+process, optimised test build, one machine; the editor and exports run it
+in the worker process with a limit of 600 s):
+
+| Model | Parts | Edges | Section |
+|---|---|---|---|
+| plate.step (fixture) | 1 | 14 | 0.31 s |
+| assembly.step (fixture) | 3 | 16 | 0.32 s |
+| controller-module.step (fixture) | 32 | 637 | 1.2 s (4 parts cut) |
+| 11752.stp (public) | 1 | 1741 | 7.6 s |
+| ESP32-PoE-ISO_Rev_G1.step (public) | 124 | 18981 | 26 s (11 parts cut) |
+| KR600_R2830-4.stp (public) | 1 | 9327 | 63 s |
+| RC_Buggy_2_front_suspension.stp (public) | | | not finished after about 45 min, stopped |
+| Ventilator.stp (public) | 1 | 790 | 5.8 s |
+| as1-oc-214.stp (public) | 18 | 354 | 1.6 s (2 parts cut) |
+
+No cut failed on these models. Section views always take the exact path:
+there is no mesh-based cut. When the worker's time limit runs out the
+view says "section views need the exact path; this model is too large".
+
 ## Documents
 
 - Model sources: `(source (model (id "m1") (file "case.step") (hash
@@ -163,6 +230,12 @@ exact hidden-line path.
 - Edges that are neither lines nor circles (ellipses, B-splines) are
   polylines.
 - Rotated shaded views: the picture is not rotated.
+- Section views: full sections only (no half sections, local break-outs,
+  offset or aligned cutting lines yet); no mesh-based cut for models too
+  large for the exact path; the section is oriented as a projection of
+  the parent, so a section of a top view of a flat board shows the board
+  standing on edge, turned as the projection turns it (no "upright"
+  option yet); dimensions in a section view are not tied to the cut.
 
 ## Requirements
 

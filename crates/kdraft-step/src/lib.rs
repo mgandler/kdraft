@@ -26,7 +26,9 @@ use std::time::{Duration, Instant};
 
 pub use error::StepError;
 pub use model::Model;
-use project::{Line2, Method, Orientation, Seg2, View};
+use project::{
+    CutFace, Line2, Method, Orientation, SectionPlane, SectionRequest, SectionResult, Seg2, View,
+};
 
 /// First argument that turns kdraft's programs into the STEP worker.
 pub const WORKER_ARG: &str = "--kdraft-step-worker";
@@ -89,6 +91,108 @@ pub trait ModelKernel {
         view: &View,
         progress: &mut dyn FnMut(&str),
     ) -> Result<Vec<Line2>, StepError>;
+
+    /// A section: the shown parts cut at a plane, seen in `view` (which
+    /// looks along the plane's normal); lines by exact removal, the cut
+    /// faces as outlines.
+    fn section(
+        &mut self,
+        file: &str,
+        data: &[u8],
+        params: &ImportParams,
+        req: &SectionRequest,
+        view: &View,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<SectionResult, StepError>;
+}
+
+/// A section result, encoded for the cache: its lines as
+/// [`encode_lines`], then warnings, failed parts and cut faces.
+pub fn encode_section(r: &SectionResult) -> Vec<u8> {
+    let mut o = b"KDSTEPS\x01".to_vec();
+    let lines = encode_lines(&r.lines, Method::Exact);
+    o.extend_from_slice(&(lines.len() as u64).to_le_bytes());
+    o.extend_from_slice(&lines);
+    let u = |o: &mut Vec<u8>, v: usize| o.extend_from_slice(&(v as u32).to_le_bytes());
+    u(&mut o, r.warnings.len());
+    for w in &r.warnings {
+        u(&mut o, w.len());
+        o.extend_from_slice(w.as_bytes());
+    }
+    u(&mut o, r.failed.len());
+    for f in &r.failed {
+        u(&mut o, *f);
+    }
+    u(&mut o, r.faces.len());
+    for f in &r.faces {
+        u(&mut o, f.part);
+        u(&mut o, f.loops.len());
+        for l in &f.loops {
+            u(&mut o, l.len());
+            for p in l {
+                o.extend_from_slice(&p[0].to_le_bytes());
+                o.extend_from_slice(&p[1].to_le_bytes());
+            }
+        }
+    }
+    o
+}
+
+struct Rd<'a>(&'a [u8]);
+
+impl Rd<'_> {
+    fn take(&mut self, n: usize) -> Option<&[u8]> {
+        let (a, rest) = (self.0.get(..n)?, self.0.get(n..)?);
+        self.0 = rest;
+        Some(a)
+    }
+    fn u(&mut self) -> Option<usize> {
+        let s = self.take(4)?;
+        Some(u32::from_le_bytes([s[0], s[1], s[2], s[3]]) as usize)
+    }
+    fn f(&mut self) -> Option<f64> {
+        let mut a = [0u8; 8];
+        a.copy_from_slice(self.take(8)?);
+        Some(f64::from_le_bytes(a))
+    }
+}
+
+pub fn decode_section(b: &[u8]) -> Option<SectionResult> {
+    let mut r = Rd(b.strip_prefix(b"KDSTEPS\x01".as_slice())?);
+    let mut n8 = [0u8; 8];
+    n8.copy_from_slice(r.take(8)?);
+    let ln = usize::try_from(u64::from_le_bytes(n8)).ok()?;
+    let (lines, _) = decode_lines(r.take(ln)?)?;
+    let mut out = SectionResult {
+        lines,
+        ..Default::default()
+    };
+    // Counts are bounded by what is left: `take` fails past the end.
+    for _ in 0..r.u()? {
+        let k = r.u()?;
+        out.warnings
+            .push(String::from_utf8_lossy(r.take(k)?).into_owned());
+    }
+    for _ in 0..r.u()? {
+        out.failed.push(r.u()?);
+    }
+    for _ in 0..r.u()? {
+        let part = r.u()?;
+        let mut loops = Vec::new();
+        for _ in 0..r.u()? {
+            let np = r.u()?;
+            if np.checked_mul(16)? > r.0.len() {
+                return None;
+            }
+            let mut l = Vec::with_capacity(np);
+            for _ in 0..np {
+                l.push([r.f()?, r.f()?]);
+            }
+            loops.push(l);
+        }
+        out.faces.push(CutFace { part, loops });
+    }
+    Some(out)
 }
 
 /// Where imports and exact views run.
@@ -379,6 +483,74 @@ impl Step {
         Ok((lines, method))
     }
 
+    /// A section view (exact removal only): from the cache, else cut and
+    /// drawn by the kernel. `up` is the view's up direction (in the
+    /// plane).
+    pub fn section(
+        &self,
+        path: &Path,
+        model_key: &str,
+        req: &SectionRequest,
+        up: model::V3,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<SectionResult, StepError> {
+        let p = req.plane;
+        let mut h = blake3::Hasher::new();
+        h.update(model_key.as_bytes());
+        h.update(
+            format!(
+                "{:?}{:?}{:?}{:?}{:?}{:?}",
+                p.origin, p.normal, up, req.parts, req.excluded, req.fail
+            )
+            .as_bytes(),
+        );
+        let file = self
+            .cache
+            .join("step")
+            .join("views")
+            .join(format!("{}.section", &h.finalize().to_hex()[..32]));
+        if let Some(r) = std::fs::read(&file).ok().and_then(|b| decode_section(&b)) {
+            return Ok(r);
+        }
+        if !available() {
+            return Err(StepError::NoKernel {
+                file: display(path),
+            });
+        }
+        let _ = std::fs::create_dir_all(file.parent().unwrap_or(&self.cache));
+        let view = project::section_view(&p, up);
+        match &self.backend {
+            Backend::InProcess => {
+                let r = in_process::section(self, path, req, &view, progress)?;
+                write_atomic(&file, &encode_section(&r));
+                Ok(r)
+            }
+            Backend::Child(exe) => {
+                let mut plane = p.origin.to_vec();
+                plane.extend(p.normal);
+                self.child(
+                    exe,
+                    path,
+                    &[
+                        "section".into(),
+                        file.display().to_string(),
+                        csv_f(&plane),
+                        csv_f(&up),
+                        csv_u(&req.parts),
+                        csv_u(&req.excluded),
+                        csv_u(&req.fail),
+                    ],
+                    progress,
+                )?;
+                let b = std::fs::read(&file).map_err(|e| StepError::io("reading", &file, e))?;
+                decode_section(&b).ok_or_else(|| StepError::Worker {
+                    file: display(path),
+                    msg: "damaged section file".into(),
+                })
+            }
+        }
+    }
+
     /// Runs the worker and waits, at most [`Step::timeout`].
     fn child(
         &self,
@@ -479,6 +651,28 @@ impl Step {
     }
 }
 
+fn csv_f(v: &[f64]) -> String {
+    v.iter()
+        .map(|x| format!("{x:?}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn csv_u(v: &[usize]) -> String {
+    v.iter()
+        .map(|x| x.to_string())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn parse_f(s: &str) -> Vec<f64> {
+    s.split(',').filter_map(|x| x.parse().ok()).collect()
+}
+
+fn parse_u(s: &str) -> Vec<usize> {
+    s.split(',').filter_map(|x| x.parse().ok()).collect()
+}
+
 fn write_atomic(file: &Path, bytes: &[u8]) {
     let tmp = file.with_extension(format!("tmp{}", std::process::id()));
     if std::fs::write(&tmp, bytes).is_ok() && std::fs::rename(&tmp, file).is_err() {
@@ -511,6 +705,18 @@ mod in_process {
         let mut k = kernel::Occt::new(&s.cache, s.memory_mb, progress)?;
         k.exact_lines(&display(path), &data, &s.params, parts, view, progress)
     }
+
+    pub fn section(
+        s: &Step,
+        path: &Path,
+        req: &SectionRequest,
+        view: &View,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<SectionResult, StepError> {
+        let data = std::fs::read(path).map_err(|e| StepError::io("reading", path, e))?;
+        let mut k = kernel::Occt::new(&s.cache, s.memory_mb, progress)?;
+        k.section(&display(path), &data, &s.params, req, view, progress)
+    }
 }
 
 #[cfg(not(feature = "kernel"))]
@@ -530,6 +736,18 @@ mod in_process {
         _: &View,
         _: &mut dyn FnMut(&str),
     ) -> Result<Vec<Line2>, StepError> {
+        Err(StepError::NoKernel {
+            file: display(path),
+        })
+    }
+
+    pub fn section(
+        _: &Step,
+        path: &Path,
+        _: &SectionRequest,
+        _: &View,
+        _: &mut dyn FnMut(&str),
+    ) -> Result<SectionResult, StepError> {
         Err(StepError::NoKernel {
             file: display(path),
         })
@@ -575,6 +793,28 @@ pub fn worker_main(args: &[String]) -> Option<i32> {
                     in_process::exact(&s, &file, &parts, &View::of(orientation), &mut progress)?;
                 write_atomic(&out, &encode_lines(&lines, Method::Exact));
             }
+            "section" => {
+                let p = parse_f(&a(7));
+                let up = parse_f(&a(8));
+                if p.len() != 6 || up.len() != 3 {
+                    return Err(StepError::Worker {
+                        file: display(&file),
+                        msg: "bad section arguments".into(),
+                    });
+                }
+                let req = SectionRequest {
+                    plane: SectionPlane {
+                        origin: [p[0], p[1], p[2]],
+                        normal: [p[3], p[4], p[5]],
+                    },
+                    parts: parse_u(&a(9)),
+                    excluded: parse_u(&a(10)),
+                    fail: parse_u(&a(11)),
+                };
+                let view = project::section_view(&req.plane, [up[0], up[1], up[2]]);
+                let r = in_process::section(&s, &file, &req, &view, &mut progress)?;
+                write_atomic(&out, &encode_section(&r));
+            }
             j => {
                 return Err(StepError::Worker {
                     file: display(&file),
@@ -600,6 +840,29 @@ pub fn worker_main(args: &[String]) -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn section_round_trip() {
+        let r = SectionResult {
+            lines: vec![Line2 {
+                seg: Seg2::Poly(vec![[0.0, 1.0], [2.0, 3.0]]),
+                visible: true,
+                silhouette: false,
+                node: None,
+            }],
+            faces: vec![CutFace {
+                part: 3,
+                loops: vec![vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]], vec![]],
+            }],
+            warnings: vec!["w ä".into()],
+            failed: vec![2],
+        };
+        let b = encode_section(&r);
+        assert_eq!(decode_section(&b), Some(r));
+        for n in 0..b.len() {
+            assert!(decode_section(&b[..n]).is_none(), "{n}");
+        }
+    }
 
     #[test]
     fn lines_round_trip() {

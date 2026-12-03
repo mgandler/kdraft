@@ -336,8 +336,67 @@ pub fn net_group_findings(s: &Session) -> Vec<Finding> {
     out
 }
 
-pub fn check(s: &mut Session) -> Report {
+/// Section views: a parent that is gone, cuts that failed (parts drawn
+/// uncut), sections that could not be drawn.
+fn section_findings(s: &Session) -> Vec<Finding> {
     let mut out = Vec::new();
+    for (pi, page) in s.doc().pages.iter().enumerate() {
+        for v in page.views() {
+            let Some(sec) = v.section() else { continue };
+            let item = Some(v.id.0.clone());
+            let Some(r) = s.models.section_of(v) else {
+                out.push(Finding {
+                    severity: Severity::Error,
+                    code: "section-parent",
+                    page: pi + 1,
+                    item,
+                    message: format!(
+                        "section {}: its parent model view is missing or not drawn",
+                        sec.letter
+                    ),
+                });
+                continue;
+            };
+            let Some((l, _, nodes)) = s.models.view_of(v) else {
+                continue;
+            };
+            match crate::models::section_result(&l, &nodes, &r) {
+                Ok(res) => {
+                    for p in &res.failed {
+                        let name = l
+                            .model
+                            .nodes
+                            .iter()
+                            .position(|n| n.part == Some(*p))
+                            .map(|n| l.model.path(n))
+                            .unwrap_or_else(|| format!("part {p}"));
+                        out.push(Finding {
+                            severity: Severity::Warning,
+                            code: "section-cut-failed",
+                            page: pi + 1,
+                            item: item.clone(),
+                            message: format!(
+                                "section {}: {name} could not be cut and is drawn uncut",
+                                sec.letter
+                            ),
+                        });
+                    }
+                }
+                Err(e) => out.push(Finding {
+                    severity: Severity::Warning,
+                    code: "section-not-drawn",
+                    page: pi + 1,
+                    item,
+                    message: format!("section {}: {e}", sec.letter),
+                }),
+            }
+        }
+    }
+    out
+}
+
+pub fn check(s: &mut Session) -> Report {
+    let mut out = section_findings(s);
     let Some(board) = s.board_arc() else {
         // A document without a board source (models only, or drawings
         // alone) has no board to check against: that is not a fault.

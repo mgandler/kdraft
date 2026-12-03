@@ -263,3 +263,204 @@ fn golden_model_view_styles() {
         golden_png(&format!("step-iso-{style}-{method}.png"), &px);
     }
 }
+
+/// A section with no room in projection (another view sits there and the
+/// sheet ends behind it) is placed on a free spot: not on its parent and
+/// not on any other item.
+#[test]
+fn a_section_without_room_in_projection_is_not_put_on_its_parent() {
+    let t = tempfile::tempdir().unwrap();
+    let step = t.path().join("controller-module.step");
+    std::fs::copy(fixture("controller-module.step"), &step).unwrap();
+    let mut s =
+        Session::new_for_model(&step, Some(&t.path().join("c.kdraft")), &Default::default())
+            .unwrap();
+    let r = Registry::new();
+    let top = model_views(&s)
+        .into_iter()
+        .find(|v| v.model_view().unwrap().orientation == "top")
+        .unwrap();
+    // Top view: a line along x, seen towards +y. In first angle the view
+    // goes to where the front view is, with the sheet's edge behind it.
+    let o = r
+        .execute(
+            &mut s,
+            "view.add_section",
+            json!({ "view": top.id.0, "from": [-4.0, 33.0], "to": [87.0, 33.0] }),
+        )
+        .unwrap();
+    let sid = kdraft_doc::Id(o.created[0].clone());
+    let own = s.item_bounds(s.find_item(&sid).unwrap().1).unwrap();
+    let page = &s.doc().pages[0];
+    for i in &page.items {
+        if i.id() == Some(&sid) {
+            continue;
+        }
+        let Some(b) = s.item_bounds(i) else { continue };
+        let apart = b.max.x <= own.min.x
+            || b.min.x >= own.max.x
+            || b.max.y <= own.min.y
+            || b.min.y >= own.max.y;
+        assert!(apart, "the section lies on {:?}: {own:?} / {b:?}", i.id());
+    }
+    // Shaded: one picture, of what lies beyond the plane only (the whole
+    // model's picture used to lie under it and show the parts in front).
+    r.execute(
+        &mut s,
+        "view.set_model",
+        json!({ "ids": [sid.0], "style": "shaded_edges" }),
+    )
+    .unwrap();
+    let item = s.find_item(&sid).unwrap().1.clone();
+    let (inputs, _) = crate::pipeline::RenderInputs::from_session(&mut s, None).unwrap();
+    let (items, w) = inputs.render_item(&item);
+    assert!(w.is_empty(), "{w:?}");
+    let pictures = items
+        .iter()
+        .filter(|i| matches!(i, kdraft_render::dl::Item::Image(_)))
+        .count();
+    assert_eq!(pictures, 1);
+}
+
+/// A section A-A of the plate through its hole, from the front view.
+#[test]
+fn section_views_commands_drawing_undo_and_delete() {
+    let t = tempfile::tempdir().unwrap();
+    let step = t.path().join("plate.step");
+    std::fs::copy(fixture("plate.step"), &step).unwrap();
+    let mut s =
+        Session::new_for_model(&step, Some(&t.path().join("p.kdraft")), &Default::default())
+            .unwrap();
+    let r = Registry::new();
+    let front = model_views(&s)[0].clone();
+    assert_eq!(front.model_view().unwrap().orientation, "front");
+    // Front view: x right, z up. A vertical line at x = 20 through the
+    // hole, seen to the left (towards -x).
+    let o = r
+        .execute(
+            &mut s,
+            "view.add_section",
+            json!({ "view": front.id.0, "from": [20.0, -1.0], "to": [20.0, 7.0] }),
+        )
+        .unwrap();
+    let sid = o.created[0].clone();
+    let sv = |s: &Session| match s.find_item(&kdraft_doc::Id(sid.clone())).unwrap().1 {
+        Item::View(v) => v.clone(),
+        _ => unreachable!(),
+    };
+    let v = sv(&s);
+    let sec = v.section().unwrap();
+    assert_eq!(sec.letter, "A");
+    assert_eq!(sec.parent, front.id.0);
+    // Seen along -x: the cut shows the plate's depth (20) and height (6).
+    let c = v.crop.unwrap();
+    assert!(
+        (c.width() - 20.0).abs() < 0.01 && (c.height() - 6.0).abs() < 0.01,
+        "{c:?}"
+    );
+    // First angle: the section belongs on the left, where the drawing set
+    // already has the right view; it goes to a free place on the sheet
+    // instead, clear of every other item.
+    let vb = s.item_bounds(&Item::View(v.clone())).unwrap();
+    let area = s.drawing_area(0).unwrap();
+    assert!(
+        vb.min.x >= area.min.x
+            && vb.max.x <= area.max.x
+            && vb.min.y >= area.min.y
+            && vb.max.y <= area.max.y,
+        "{vb:?}"
+    );
+    for it in &s.doc().pages[0].items {
+        if it.id() == Some(&v.id) {
+            continue;
+        }
+        if let Some(o) = s.item_bounds(it) {
+            let hit = o.min.x < vb.max.x
+                && o.max.x > vb.min.x
+                && o.min.y < vb.max.y
+                && o.max.y > vb.min.y;
+            assert!(!hit, "{vb:?} overlaps {o:?}");
+        }
+    }
+    // Drawn: label, hatch, cut outline; the parent shows the cutting line.
+    let (inputs, _) = crate::pipeline::RenderInputs::from_session(&mut s, None).unwrap();
+    let (items, w) = inputs.render_item(&Item::View(v.clone()));
+    assert!(w.is_empty(), "{w:?}");
+    let texts = |items: &[kdraft_render::dl::Item]| -> Vec<String> {
+        items
+            .iter()
+            .filter_map(|i| match i {
+                kdraft_render::dl::Item::Text(t) => Some(t.text.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(
+        texts(&items).iter().any(|t| t.starts_with("SECTION A-A")),
+        "{:?}",
+        texts(&items)
+    );
+    let thin = items
+        .iter()
+        .filter(|i| matches!(i, kdraft_render::dl::Item::Path(p) if p.stroke.as_ref().is_some_and(|st| st.width < 0.2)))
+        .count();
+    // Two strips of 6 x 6 mm at 2.5 mm spacing (45 degrees): a few lines each.
+    assert!(thin >= 4, "{thin} hatch lines");
+    let (pitems, _) = inputs.render_item(&Item::View(front.clone()));
+    assert_eq!(texts(&pitems).iter().filter(|t| *t == "A").count(), 2);
+    assert!(pitems.iter().any(|i| matches!(i, kdraft_render::dl::Item::Path(p) if p.stroke.as_ref().is_some_and(|st| st.dash.is_some()))));
+    // ISO 128: wide strokes at both ends, an arrow head at each end.
+    let wide = pitems
+        .iter()
+        .filter(|i| matches!(i, kdraft_render::dl::Item::Path(p) if p.stroke.as_ref().is_some_and(|st| st.width > 0.6)))
+        .count();
+    assert_eq!(wide, 2);
+    let heads = pitems
+        .iter()
+        .filter(|i| matches!(i, kdraft_render::dl::Item::Path(p) if p.stroke.is_none() && p.fill.is_some()))
+        .count();
+    assert!(heads >= 2, "{heads}");
+    // Flip: seen towards +x, placed... the plane is the same, the crop too.
+    r.execute(
+        &mut s,
+        "view.set_section",
+        json!({ "ids": [sid], "flip": true, "offset": 5.0, "hatch": 1.5, "letter": "b" }),
+    )
+    .unwrap();
+    let v2 = sv(&s);
+    let sec2 = v2.section().unwrap();
+    assert!(sec2.flip && sec2.offset == 5.0 && sec2.hatch == 1.5 && sec2.letter == "B");
+    // Flipped and moved to x = 25: beside the hole, one loop of 20 x 6.
+    let rs = s.models.section_of(&v2).unwrap();
+    assert!((rs.plane.origin[0] - 25.0).abs() < 1e-9, "{:?}", rs.plane);
+    assert!(rs.plane.normal[0] > 0.99);
+    // Undo restores the section.
+    assert!(s.undo().is_some());
+    assert_eq!(sv(&s).section().unwrap(), sec);
+    assert_eq!(s.models.section_of(&sv(&s)).unwrap().plane.normal[0], -1.0);
+    // Round trip of the document.
+    let text = s.doc().to_text().unwrap();
+    assert_eq!(
+        kdraft_doc::Document::parse(&text)
+            .unwrap()
+            .to_text()
+            .unwrap(),
+        text
+    );
+    // A hand-edited file without the parent: check reports it.
+    let mut d = (*s.doc_arc()).clone();
+    d.pages[0].items.retain(|i| i.id() != Some(&front.id));
+    let mut o2 = Session::from_document(d, Some(t.path().join("p.kdraft")), None).unwrap();
+    let rep = crate::check::check(&mut o2);
+    assert!(
+        rep.findings.iter().any(|f| f.code == "section-parent"),
+        "{:?}",
+        rep.findings
+    );
+    // Deleting the parent deletes its section with it.
+    r.execute(&mut s, "item.remove", json!({ "ids": [front.id.0] }))
+        .unwrap();
+    assert!(s.find_item(&kdraft_doc::Id(sid.clone())).is_none());
+    assert!(s.undo().is_some());
+    assert!(s.find_item(&kdraft_doc::Id(sid)).is_some());
+}

@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 use occt_wasm::wasmtime::{Engine, Module, StoreLimitsBuilder};
 use occt_wasm::{CurveGeometry, DocumentHandle, OcctError, OcctKernel, ShapeHandle};
 
+use crate::model::{dot, sub};
 use crate::model::{Box3, Curve, Edge, Model, Node, Part, IDENTITY};
-use crate::project::{Line2, Seg2, View};
+use crate::project::{CutFace, Line2, SectionPlane, SectionRequest, SectionResult, Seg2, View};
 use crate::{ImportParams, ModelKernel, StepError};
 
 /// What the cached module's file name is made of: the pinned occt-wasm
@@ -415,84 +416,291 @@ impl ModelKernel for Occt {
                 .k
                 .as_mut()
                 .ok_or_else(|| OcctError::Memory("no kernel".into()))?;
-            let c = k.make_compound(&leaves)?;
-            let [u, _, w] = view.basis;
-            // OpenCascade's projector: the view direction points towards
-            // the viewer, x is the drawing's right.
-            let pd = k.project_edges(c, 0.0, 0.0, 0.0, w[0], w[1], w[2], u[0], u[1], u[2], true)?;
-            let mut out = Vec::new();
-            for (h, visible, outline) in [
-                (pd.visible_sharp, true, false),
-                (pd.visible_smooth, true, false),
-                (pd.visible_outline, true, true),
-                (pd.hidden_sharp, false, false),
-                (pd.hidden_smooth, false, false),
-                (pd.hidden_outline, false, true),
-            ] {
-                if h.id() == 0 {
-                    continue;
-                }
-                let edges = k.get_sub_shapes(h, "edge")?;
-                let wf = k.wireframe(h, defl, 0)?;
-                let mut poly: HashMap<usize, Vec<[f64; 2]>> = HashMap::new();
-                for (g, idx) in wf
-                    .edge_groups
-                    .chunks_exact(3)
-                    .zip(wf.edge_groups_indexed.iter())
-                {
-                    let pts = wf
-                        .points
-                        .chunks_exact(3)
-                        .skip(g[0].max(0) as usize / 3)
-                        .take(g[1].max(0) as usize / 3)
-                        .map(|c| [f64::from(c[0]), f64::from(c[1])])
-                        .collect();
-                    poly.insert(*idx as usize, pts);
-                }
-                for (i, e) in edges.iter().enumerate() {
-                    let Some(points) = poly.remove(&i) else {
-                        continue;
-                    };
-                    if points.len() < 2 {
-                        continue;
-                    }
-                    let seg = match k.curve_data(*e).map(|c| (c.first, c.last, c.geometry)) {
-                        Ok((
-                            a0,
-                            a1,
-                            CurveGeometry::Circle {
-                                center,
-                                radius,
-                                x_direction,
-                                axis,
-                            },
-                        )) => {
-                            // In the projection plane; turn the angles into
-                            // the plane's x/y frame.
-                            let base = x_direction.y.atan2(x_direction.x);
-                            let s = if axis.z < 0.0 { -1.0 } else { 1.0 };
-                            Seg2::Arc {
-                                c: [center.x, center.y],
-                                r: radius,
-                                a0: base + s * a0,
-                                a1: base + s * a1,
-                            }
-                        }
-                        _ => Seg2::Poly(points),
-                    };
-                    out.push(Line2 {
-                        seg,
-                        visible,
-                        silhouette: outline,
-                        node: None,
-                    });
-                }
-                let _ = k.release(h);
-            }
-            Ok(out)
+            hlr(k, &leaves, view, defl)
         })();
         r.map_err(|e| self.err(file, e))
     }
+
+    fn section(
+        &mut self,
+        file: &str,
+        data: &[u8],
+        params: &ImportParams,
+        req: &SectionRequest,
+        view: &View,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<SectionResult, StepError> {
+        if self.loaded.as_ref().map(|(f, _)| f.as_str()) != Some(file) {
+            self.import(file, data, params, progress)?;
+        }
+        let leaves: Vec<(usize, ShapeHandle)> = match &self.loaded {
+            Some((_, l)) => req
+                .parts
+                .iter()
+                .filter_map(|i| l.get(*i).map(|h| (*i, *h)))
+                .collect(),
+            None => Vec::new(),
+        };
+        progress("Cutting the model");
+        let defl = params.min_deflection.max(0.005);
+        let r = (|| -> Result<SectionResult, OcctError> {
+            let k = self
+                .k
+                .as_mut()
+                .ok_or_else(|| OcctError::Memory("no kernel".into()))?;
+            cut_and_draw(k, &leaves, req, view, defl)
+        })();
+        r.map_err(|e| self.err(file, e))
+    }
+}
+
+/// Exact hidden-line removal of `shapes` seen in `view`.
+fn hlr(
+    k: &mut OcctKernel,
+    shapes: &[ShapeHandle],
+    view: &View,
+    defl: f64,
+) -> Result<Vec<Line2>, OcctError> {
+    let c = k.make_compound(shapes)?;
+    let [u, _, w] = view.basis;
+    // OpenCascade's projector: the view direction points towards
+    // the viewer, x is the drawing's right.
+    let pd = k.project_edges(c, 0.0, 0.0, 0.0, w[0], w[1], w[2], u[0], u[1], u[2], true)?;
+    let mut out = Vec::new();
+    for (h, visible, outline) in [
+        (pd.visible_sharp, true, false),
+        (pd.visible_smooth, true, false),
+        (pd.visible_outline, true, true),
+        (pd.hidden_sharp, false, false),
+        (pd.hidden_smooth, false, false),
+        (pd.hidden_outline, false, true),
+    ] {
+        if h.id() == 0 {
+            continue;
+        }
+        let edges = k.get_sub_shapes(h, "edge")?;
+        let wf = k.wireframe(h, defl, 0)?;
+        let mut poly: HashMap<usize, Vec<[f64; 2]>> = HashMap::new();
+        for (g, idx) in wf
+            .edge_groups
+            .chunks_exact(3)
+            .zip(wf.edge_groups_indexed.iter())
+        {
+            let pts = wf
+                .points
+                .chunks_exact(3)
+                .skip(g[0].max(0) as usize / 3)
+                .take(g[1].max(0) as usize / 3)
+                .map(|c| [f64::from(c[0]), f64::from(c[1])])
+                .collect();
+            poly.insert(*idx as usize, pts);
+        }
+        for (i, e) in edges.iter().enumerate() {
+            let Some(points) = poly.remove(&i) else {
+                continue;
+            };
+            if points.len() < 2 {
+                continue;
+            }
+            let seg = match k.curve_data(*e).map(|c| (c.first, c.last, c.geometry)) {
+                Ok((
+                    a0,
+                    a1,
+                    CurveGeometry::Circle {
+                        center,
+                        radius,
+                        x_direction,
+                        axis,
+                    },
+                )) => {
+                    // In the projection plane; turn the angles into
+                    // the plane's x/y frame.
+                    let base = x_direction.y.atan2(x_direction.x);
+                    let s = if axis.z < 0.0 { -1.0 } else { 1.0 };
+                    Seg2::Arc {
+                        c: [center.x, center.y],
+                        r: radius,
+                        a0: base + s * a0,
+                        a1: base + s * a1,
+                    }
+                }
+                _ => Seg2::Poly(points),
+            };
+            out.push(Line2 {
+                seg,
+                visible,
+                silhouette: outline,
+                node: None,
+            });
+        }
+        let _ = k.release(h);
+    }
+    let _ = k.release(c);
+    Ok(out)
+}
+
+/// The half of space on the far side of the plane (where the normal
+/// points). occt-wasm's `half_space(point, normal)` keeps the side the
+/// normal points to; checked on a box below in the tests.
+pub(crate) fn half_space(
+    k: &mut OcctKernel,
+    plane: &SectionPlane,
+) -> Result<ShapeHandle, OcctError> {
+    let (o, n) = (plane.origin, plane.normal);
+    k.half_space(o[0], o[1], o[2], n[0], n[1], n[2])
+}
+
+/// Where a part lies relative to the plane, by its bounding box.
+fn side_of(k: &mut OcctKernel, s: ShapeHandle, plane: &SectionPlane) -> Result<i8, OcctError> {
+    let b = k.get_bounding_box(s, false)?;
+    let tol = 1e-6;
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for x in [b.min.x, b.max.x] {
+        for y in [b.min.y, b.max.y] {
+            for z in [b.min.z, b.max.z] {
+                let d = dot(sub([x, y, z], plane.origin), plane.normal);
+                lo = lo.min(d);
+                hi = hi.max(d);
+            }
+        }
+    }
+    Ok(if hi < -tol {
+        -1
+    } else if lo > tol {
+        1
+    } else {
+        0
+    })
+}
+
+/// The cut: parts behind the plane (seen along its normal) whole, parts
+/// in front of it left out, parts across it cut (unless excluded, then
+/// whole); the cut faces as closed outlines in the view's drawing plane;
+/// the visible and hidden lines of what remains.
+fn cut_and_draw(
+    k: &mut OcctKernel,
+    leaves: &[(usize, ShapeHandle)],
+    req: &SectionRequest,
+    view: &View,
+    defl: f64,
+) -> Result<SectionResult, OcctError> {
+    let plane = &req.plane;
+    let n = crate::model::norm(plane.normal);
+    let plane = SectionPlane {
+        origin: plane.origin,
+        normal: n,
+    };
+    let mut out = SectionResult::default();
+    let mut keep: Vec<ShapeHandle> = Vec::new();
+    // The kept half: material on the far side of the plane.
+    let mut half: Option<ShapeHandle> = None;
+    for &(i, s) in leaves {
+        match side_of(k, s, &plane) {
+            Ok(-1) => continue,
+            Ok(1) => {
+                keep.push(s);
+                continue;
+            }
+            Ok(_) => {}
+            Err(OcctError::Operation { .. }) => continue,
+            Err(e) => return Err(e),
+        }
+        if req.excluded.contains(&i) {
+            keep.push(s);
+            continue;
+        }
+        if half.is_none() {
+            half = Some(half_space(k, &plane)?);
+        }
+        let hs = half.unwrap_or(s);
+        let cut = if req.fail.contains(&i) {
+            Err(OcctError::Operation {
+                operation: "common".into(),
+                message: "simulated failure".into(),
+            })
+        } else {
+            k.common(s, hs)
+        };
+        let cut = match cut {
+            Ok(c) if k.is_valid(c).unwrap_or(false) => Ok(c),
+            Ok(_) => Err("the cut is not a valid solid".to_string()),
+            Err(OcctError::Operation { operation, message }) => {
+                Err(format!("{operation}: {message}"))
+            }
+            Err(e) => return Err(e),
+        };
+        match cut {
+            Ok(c) => {
+                keep.push(c);
+                let loops = cut_loops(k, c, &plane, view, defl)?;
+                if !loops.is_empty() {
+                    out.faces.push(CutFace { part: i, loops });
+                }
+            }
+            Err(why) => {
+                out.failed.push(i);
+                out.warnings
+                    .push(format!("part {i}: the cut failed ({why}); drawn uncut"));
+                keep.push(s);
+            }
+        }
+    }
+    out.lines = hlr(k, &keep, view, defl)?;
+    Ok(out)
+}
+
+/// Closed outlines of the faces of `cut` that lie in the plane, in the
+/// view's drawing plane.
+fn cut_loops(
+    k: &mut OcctKernel,
+    cut: ShapeHandle,
+    plane: &SectionPlane,
+    view: &View,
+    defl: f64,
+) -> Result<Vec<Vec<[f64; 2]>>, OcctError> {
+    let mut loops = Vec::new();
+    let tol = 1e-5;
+    for f in k.get_sub_shapes(cut, "face")? {
+        let b = k.get_bounding_box(f, false)?;
+        let mut on = true;
+        for x in [b.min.x, b.max.x] {
+            for y in [b.min.y, b.max.y] {
+                for z in [b.min.z, b.max.z] {
+                    if dot(sub([x, y, z], plane.origin), plane.normal).abs() > tol {
+                        on = false;
+                    }
+                }
+            }
+        }
+        if !on {
+            continue;
+        }
+        for w in k.get_sub_shapes(f, "wire")? {
+            let wf = k.wireframe(w, defl, 0)?;
+            let mut pieces: Vec<Vec<[f64; 2]>> = Vec::new();
+            for g in wf.edge_groups.chunks_exact(3) {
+                let pts: Vec<[f64; 2]> = wf
+                    .points
+                    .chunks_exact(3)
+                    .skip(g[0].max(0) as usize / 3)
+                    .take(g[1].max(0) as usize / 3)
+                    .map(|c| {
+                        view.project([f64::from(c[0]), f64::from(c[1]), f64::from(c[2])])
+                            .0
+                    })
+                    .collect();
+                if pts.len() >= 2 {
+                    pieces.push(pts);
+                }
+            }
+            let l = crate::project::join_loop(pieces);
+            if l.len() >= 3 {
+                loops.push(l);
+            }
+            let _ = k.release(w);
+        }
+    }
+    Ok(loops)
 }
 
 /// Where the cache of a STEP-capable build lives (kept for callers that

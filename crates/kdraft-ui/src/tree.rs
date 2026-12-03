@@ -30,6 +30,10 @@ pub fn default_name(it: &Item) -> String {
             (ViewKind::Drill, _) => "Drill drawing".into(),
             (ViewKind::Layer, _) => format!("Layer view {}", v.layers.join(", ")),
             (ViewKind::Render3d, _) => "3D view".into(),
+            (ViewKind::Model, _) if v.section().is_some() => {
+                let l = v.section().map(|s| s.letter).unwrap_or_default();
+                format!("Section {l}-{l}")
+            }
             (ViewKind::Model, _) => format!(
                 "Model view {}",
                 v.model_view().map(|m| m.orientation).unwrap_or_default()

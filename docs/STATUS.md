@@ -972,6 +972,59 @@ Commands that miss an input now ask for it or take a default:
   board source that cannot be loaded still is. Other checks (links, items
   off the page) are still skipped without a board.
 
+## STEP section views (2026-12-03)
+
+Full section views of model views, to show parts hidden behind bigger
+ones. Nobody has used them by hand yet; everything below was checked
+here (tests, CLI exports, headless editor screenshots).
+
+- Kernel (`kdraft-step`, worker process): parts crossing the plane are
+  intersected with a half space, the rest goes through the exact
+  hidden-line removal; cut faces come back as closed outlines per part.
+  A failed or invalid cut draws the part uncut, with a warning on the
+  view and a `section-cut-failed` finding in `check`. Disk cache keyed by
+  plane, parts and excluded parts.
+- Document: a section view is a model view with orientation `section` and
+  a `(section ...)` block (parent, cutting line, letter, flip, offset,
+  parts not cut, hatch spacing); old files read unchanged; round trip
+  tested.
+- Drawing: wide outline and thin hatch of the cut faces (45/135 degrees
+  and three spacings by part index), fill with the part colour in the
+  shaded styles, label "SECTION A-A  SCALE 2:1"; the parent's cutting
+  line per ISO 128 (thin long-dash dotted, wide ends, arrows in the
+  viewing direction, letters). Looked at in PNG exports of the assembly
+  and controller-module fixtures and in headless editor screenshots.
+- Commands `view.add_section`, `view.set_section` (undoable; in `kdraft
+  cmd list`); removing a parent removes its sections; `check` reports a
+  section without its parent (`section-parent`).
+- Editor: Section view tool (Insert menu and floating bar), inspector
+  sections Section and Parts not cut, three handles on the cutting line
+  in the parent (ends, whole line). Placement avoids other items and
+  stays on the sheet.
+- Tests: kernel (plate through and beside the hole: loops and areas;
+  assembly: which parts are cut, excluded part whole, simulated failed
+  cut reported; controller module: the heat sink's five fin loops, 300
+  mm²), document round trip and letters, engine (commands, drawing,
+  cutting line, undo, round trip, missing parent, deleting the parent),
+  kittest (tool, inspector flip and offset, undo, handle drag), hatch
+  unit tests.
+- Measured (one cut through the middle, see `docs/STEP.md`): fixtures
+  0.3 to 1.2 s, public models 1.6 s (18 parts), 5.8 s and 7.6 s (1 part
+  each), 26 s (124 parts), 63 s (1 part, 9327 edges); RC_Buggy_2_front_suspension did not finish within
+  about 45 minutes (in the editor the worker stops at 600 s and the view
+  says the model is too large). No cut failed on any of them.
+- Found in review with two sections on the top view of the controller
+  module and fixed: with no room in projection and none further out, the
+  section was put on its own parent (the search for a free place did not
+  count the parent); a shaded section also drew the whole model's picture
+  under its own, so parts in front of the plane showed through. Tests:
+  `a_section_without_room_in_projection_is_not_put_on_its_parent`.
+- Open decisions taken (conventional choice): the section is a true
+  projection of the parent (no "upright" option); letters skip I, O, Q;
+  duplicating a view does not copy its sections; while the cutting line
+  is dragged each step asks the worker for a new cut in the background
+  (the picture follows when it is done; not measured for feel).
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and

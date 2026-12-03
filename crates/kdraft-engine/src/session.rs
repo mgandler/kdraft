@@ -211,6 +211,36 @@ impl Session {
             }
         }
         self.follow_views(before);
+        self.refresh_sections();
+    }
+
+    /// Section views follow their parents: the plane and orientation are
+    /// worked out again, and the crop of every section whose plane or
+    /// orientation changed is fitted to the cut model.
+    pub fn refresh_sections(&mut self) {
+        let models = Arc::clone(&self.models);
+        let changed = models.refresh_sections(&self.doc);
+        if changed.is_empty() {
+            return;
+        }
+        let mut d = (*self.doc).clone();
+        let mut any = false;
+        for p in &mut d.pages {
+            for it in &mut p.items {
+                if let Item::View(v) = it {
+                    if changed.contains(&v.id) {
+                        let c = models.fit_crop(v);
+                        if c.is_some() && c != v.crop {
+                            v.crop = c;
+                            any = true;
+                        }
+                    }
+                }
+            }
+        }
+        if any {
+            self.doc = Arc::new(d);
+        }
     }
 
     /// Callouts follow their view: when a command moved, scaled, rotated or
@@ -538,6 +568,7 @@ impl Session {
             &sources,
             &dir_of(self.doc_path.as_deref()),
         ));
+        self.refresh_sections();
     }
 
     /// Paths of the document's STEP files.
@@ -886,6 +917,9 @@ impl Session {
         self.selection = s.selection.clone();
         self.rev = s.rev;
         self.sanitize_selection();
+        // The snapshot's crops are consistent with it; only the resolved
+        // sections need working out again.
+        let _ = self.models.refresh_sections(&self.doc);
     }
 
     /// Records the change from `before` to the current state as one undo

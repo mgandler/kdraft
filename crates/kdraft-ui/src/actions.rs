@@ -621,6 +621,13 @@ pub const TOOLS: &[(ToolKind, &str, &str, Icon, &str)] = &[
         "",
     ),
     (
+        ToolKind::Section,
+        "tool.section",
+        "Section view",
+        Icon::View3d,
+        "",
+    ),
+    (
         ToolKind::DimOrdinate,
         "tool.dim_ordinate",
         "Ordinate dimension",
@@ -848,6 +855,7 @@ impl Catalogue {
                 "tool.view_assembly",
                 "tool.view_drill",
                 "app.insert_model_view",
+                "tool.section",
                 "-",
                 "tool.table_drill",
                 "tool.table_stackup",

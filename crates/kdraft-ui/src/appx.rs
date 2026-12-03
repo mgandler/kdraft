@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use kdraft_board::geom::Point;
 use kdraft_doc::{Item, TableKind};
 use kdraft_engine::pipeline::{self, Format};
 use serde_json::json;
@@ -111,6 +112,13 @@ impl App {
                         | ToolKind::Polyline
                         | ToolKind::Circle,
                     ) => has_doc,
+                    // A section needs a model view to cut.
+                    A::Tool(ToolKind::Section) => {
+                        has_doc
+                            && self.s.current_page().is_some_and(|p| {
+                                p.views().any(|v| v.kind == kdraft_doc::ViewKind::Model)
+                            })
+                    }
                     // Dimensions in model views need no board.
                     A::Tool(k) if k.picks_anchors() && !self.s.doc().models().is_empty() => has_doc,
                     A::Tool(_) => has_doc && self.s.board().is_some(),
@@ -456,6 +464,53 @@ impl App {
     }
 
     /// Executes a tool placement as one engine command.
+    /// A section from a cutting line drawn on the sheet (`a`, `b`) across
+    /// a model view, placed at `at`: the side of the line `at` lies on
+    /// decides the viewing direction (first angle: the section is seen
+    /// towards where it is placed; third angle: from there).
+    fn place_section(&mut self, a: Point, b: Point, at: Point) -> bool {
+        let Some(page) = self.s.current_page().cloned() else {
+            return false;
+        };
+        let mid = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+        let parent = page
+            .views()
+            .filter(|v| v.kind == kdraft_doc::ViewKind::Model)
+            .find(|v| {
+                self.s
+                    .item_bounds(&Item::View((*v).clone()))
+                    .is_some_and(|bx| inside(&bx, a) || inside(&bx, mid))
+            })
+            .cloned();
+        let Some(parent) = parent else {
+            self.info(crate::strings::SECTION_NO_VIEW);
+            return false;
+        };
+        let Some(map) = self.s.models.transform(&parent) else {
+            return false;
+        };
+        let Some(inv) = map.map.board_to_sheet.inverse() else {
+            return false;
+        };
+        let plane = |p: Point| {
+            let q = inv.apply(p);
+            [q.x, -q.y]
+        };
+        let (from, to) = (plane(a), plane(b));
+        // The unflipped viewing direction (left of from -> to in the
+        // drawing plane) on the sheet.
+        let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+        let n = map.to_sheet([from[0] - dy, from[1] + dx]);
+        let n0 = map.to_sheet(from);
+        let side = (n.x - n0.x) * (at.x - mid.x) + (n.y - n0.y) * (at.y - mid.y);
+        let third = kdraft_engine::commands_model::third_angle(self.s.doc());
+        let flip = if third { side > 0.0 } else { side < 0.0 };
+        self.cmd(
+            "view.add_section",
+            json!({ "view": parent.id.0, "from": from, "to": to, "flip": flip, "at": [at.x, at.y] }),
+        )
+    }
+
     pub fn place(&mut self, pl: Placement) {
         let a = |x: &kdraft_doc::Anchor| kdraft_doc::anchor_text(x).unwrap_or_default();
         let pt = |p: kdraft_board::geom::Point| json!([p.x, p.y]);
@@ -498,6 +553,7 @@ impl App {
                 "dimension.add_linear",
                 json!({ "view": view.0, "from": a(&from), "to": a(&to), "kind": kind.as_str(), "offset": offset }),
             ),
+            Placement::Section { a, b, at } => self.place_section(a, b, at),
             Placement::DimRadius {
                 view,
                 anchor,
@@ -545,4 +601,8 @@ impl App {
             }
         }
     }
+}
+
+fn inside(b: &kdraft_board::geom::BBox, p: Point) -> bool {
+    p.x >= b.min.x && p.x <= b.max.x && p.y >= b.min.y && p.y <= b.max.y
 }

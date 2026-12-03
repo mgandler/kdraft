@@ -656,6 +656,22 @@ impl App {
             (ToolKind::Line, crate::tools::Stage::One(_, s)) => {
                 painter.line_segment([sp(*s), sp(q)], stroke);
             }
+            (ToolKind::Section, _) if !self.tool.poly.is_empty() => {
+                // The cutting line, then a marker on the side the pointer
+                // is on (where the section goes).
+                let a = self.tool.poly[0];
+                let b = self.tool.poly.get(1).copied().unwrap_or(q);
+                painter.add(egui::Shape::dashed_line(
+                    &[sp(a), sp(b)],
+                    Stroke::new(1.5, t.measure),
+                    10.0,
+                    4.0,
+                ));
+                if self.tool.poly.len() == 2 {
+                    let mid = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+                    painter.arrow(sp(mid), sp(q) - sp(mid), Stroke::new(1.5, t.measure));
+                }
+            }
             (ToolKind::Polyline, _) if !self.tool.poly.is_empty() => {
                 let mut v: Vec<Pos2> = self.tool.poly.iter().map(|p| sp(*p)).collect();
                 v.push(sp(q));
@@ -1163,6 +1179,12 @@ impl App {
                 Point::new((raw.x / grid).round() * grid, (raw.y / grid).round() * grid)
             }
             None => raw,
+        };
+        self.tool.shift = resp.ctx.input(|i| i.modifiers.shift);
+        let p = if self.tool.kind == ToolKind::Section && self.tool.poly.len() == 1 {
+            crate::tools::constrain_line(self.tool.poly[0], p, self.tool.shift)
+        } else {
+            p
         };
         self.tool.moved(p);
         if resp.double_clicked() && self.tool.kind == ToolKind::Polyline {

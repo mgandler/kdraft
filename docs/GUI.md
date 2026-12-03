@@ -137,6 +137,7 @@ Missing input is asked for or defaulted, not refused:
 | Line, rectangle | two corners |
 | Polyline (P) | click the points; double-click or Enter finishes |
 | Circle (C) | the centre, then a point on the circle |
+| Section view | on a model view: the cutting line's start, its end (snaps to horizontal or vertical within 3 degrees; Shift: always), then move the pointer to the side to look at and click to place |
 
 ## Editing shapes, text and dimensions
 
@@ -303,6 +304,21 @@ Dimension tools snap to projected vertices and edge ends, and to centres
 and quadrants of circles seen along their axis. When a STEP file changes
 on disk the banner says so and the model is read again. See
 `docs/STEP.md`.
+
+Section views: Insert > Section view (or the tool in the floating bar's
+view group, enabled when the page has a model view). Click the start and
+the end of the cutting line on a model view (it snaps to horizontal or
+vertical within 3 degrees, Shift forces it), move the pointer to the side
+the section should look towards and click: the section is placed in
+projection on that side (first angle; third angle places it on the other
+side) and selected. Its inspector: Section (Letter; Flip side; Plane
+offset, a number field that can be dragged; Hatch spacing) and Parts not
+cut (a searchable tree; a ticked part is drawn whole; "Cut all").
+Selecting the parent or the section shows three handles on the cutting
+line in the parent: drag an end (snaps as when drawing) or the middle
+(moves the whole line); each drag is one undo step. The items list names
+it "Section A-A". The cut runs in the STEP worker; a large model can take
+a while (see `docs/STEP.md` for measurements).
 
 ## Callouts
 
