@@ -144,6 +144,15 @@ both ways and compares them on a 0.25 mm grid.
   diameter dimensions) and the quadrant points. They measure in the
   drawing plane: true lengths for features parallel to the view.
 
+## Demo model
+
+`fixtures/step/controller-module.step` is kdraft's own model for the
+README animation (`scripts/readme-gifs/record.py step-views`): a small
+controller board as 23 named, coloured components (32 parts) made of boxes, cylinders, a
+sphere and tori with the kernel (the ignored test `write_demo_model` in
+`crates/kdraft-step/tests/kernel.rs` writes it). Its four views take the
+exact hidden-line path.
+
 ## Limits
 
 - Dimensions in model views are bound to drawing-plane points, not to

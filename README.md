@@ -35,9 +35,17 @@ them on the layer colour, and fill a group by clicking copper:
 
 ![Three net groups are highlighted, then overlaid on the layer colour; nets are added to a group by clicking copper; the bottom layer page shows the same groups](docs/img/net-groups.gif)
 
+STEP models as line drawings with the hidden lines removed, from the
+standard directions or turned and tilted freely, with hidden lines dashed
+or shaded:
+
+![A STEP file opens as front, top, right and isometric views; the isometric view becomes a dimetric and then a free view that is turned through a full circle and tilted; hidden lines are shown dashed, then the view is shaded](docs/img/step-views.gif)
+
 The board in the animations is the
 [RoyalBlue54L Feather](https://www.crowdsupply.com/lords-boards/royalblue54l-feather)
-by Lord's Boards, one of KiCad's demo projects (see [Credits](#credits)).
+by Lord's Boards, one of KiCad's demo projects (see [Credits](#credits));
+the STEP model is kdraft's own (`fixtures/step/controller-module.step`,
+simple solids made with the kernel).
 They were recorded with the editor's headless mode on a machine without
 KiCad, so the views are kdraft's own preview drawn from the board file;
 with `kicad-cli` installed the views are KiCad's plots.

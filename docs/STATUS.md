@@ -957,6 +957,21 @@ Commands that miss an input now ask for it or take a default:
   `the_pages_section_can_be_made_taller` (kittest); checked headless at
   1200 x 760 with user board B (7 pages). Not yet tried by a person.
 
+## STEP animation, documents without a board (2026-12-03)
+
+- README animation `step-views` (record.py): the drawing set of a STEP
+  file, the isometric view made dimetric and free, a full turn and a tilt
+  by dragging the angle fields, hidden lines dashed, shaded with edges.
+  Model: kdraft's own `fixtures/step/controller-module.step`. Recorded
+  here with a debug build (about 6 minutes, 205 frames, 2.7 MB); the
+  scene takes 256 colours from all frames, the others keep 160 from the
+  changes.
+- Found while recording: `check` reported the error "no board loaded" for
+  a document without a board source (a STEP file alone), shown as "1
+  issue" in the status bar. Such a document is no longer reported; a
+  board source that cannot be loaded still is. Other checks (links, items
+  off the page) are still skipped without a board.
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and

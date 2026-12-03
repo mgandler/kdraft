@@ -276,3 +276,260 @@ fn write_fixtures() {
     )
     .unwrap();
 }
+
+/// Edges of `s` whose bounding box satisfies `keep` (min, max corner).
+fn edges_where(
+    k: &mut occt_wasm::OcctKernel,
+    s: occt_wasm::ShapeHandle,
+    keep: impl Fn([f64; 3], [f64; 3]) -> bool,
+) -> Vec<occt_wasm::ShapeHandle> {
+    let mut out = Vec::new();
+    for e in k.get_sub_shapes(s, "edge").unwrap() {
+        let b = k.get_bounding_box(e, false).unwrap();
+        if keep([b.min.x, b.min.y, b.min.z], [b.max.x, b.max.y, b.max.z]) {
+            out.push(e);
+        }
+    }
+    out
+}
+
+/// Writes fixtures/step/controller-module.step, the model in the README animation
+/// (run by hand after changing it): a small controller board with its
+/// parts as boxes, cylinders and a torus, all made here, in mm.
+#[test]
+#[ignore]
+fn write_demo_model() {
+    use occt_wasm::{OcctKernel, ShapeHandle};
+    const T: f64 = 1.6; // board thickness; parts stand on z = T
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
+    let mut k = OcctKernel::new().unwrap();
+    let bx = |k: &mut OcctKernel, x: [f64; 2], y: [f64; 2], z: [f64; 2]| -> ShapeHandle {
+        k.make_box_from_corners(x[0], y[0], z[0], x[1], y[1], z[1])
+            .unwrap()
+    };
+    let cyl = |k: &mut OcctKernel, x: f64, y: f64, z: [f64; 2], r: f64| -> ShapeHandle {
+        let c = k.make_cylinder(r, z[1] - z[0]).unwrap();
+        k.translate(c, x, y, z[0]).unwrap()
+    };
+    let holes = [(4.0, 4.0), (76.0, 4.0), (4.0, 46.0), (76.0, 46.0)];
+
+    // Board: 80 x 50, rounded corners, four mounting holes.
+    let b = bx(&mut k, [0.0, 80.0], [0.0, 50.0], [0.0, T]);
+    let corners = edges_where(&mut k, b, |lo, hi| near(lo[2], 0.0) && near(hi[2], T));
+    let mut board = k.fillet(b, &corners, 3.0).unwrap();
+    for (x, y) in holes {
+        let h = cyl(&mut k, x, y, [-1.0, T + 1.0], 1.6);
+        board = k.cut(board, h).unwrap();
+    }
+
+    // Standoff and screw, at the origin; placed four times.
+    let standoff = {
+        let s = cyl(&mut k, 0.0, 0.0, [-10.0, 0.0], 3.0);
+        let h = cyl(&mut k, 0.0, 0.0, [-11.0, 1.0], 1.25);
+        k.cut(s, h).unwrap()
+    };
+    let screw = {
+        let head = cyl(&mut k, 0.0, 0.0, [T, T + 2.2], 2.75);
+        let top = edges_where(&mut k, head, |lo, hi| {
+            near(lo[2], T + 2.2) && near(hi[2], T + 2.2)
+        });
+        let head = k.fillet(head, &top, 0.7).unwrap();
+        let shank = cyl(&mut k, 0.0, 0.0, [-6.0, T], 1.5);
+        let s = k.fuse(head, shank).unwrap();
+        let a = bx(&mut k, [-1.7, 1.7], [-0.3, 0.3], [T + 1.2, T + 3.0]);
+        let c = bx(&mut k, [-0.3, 0.3], [-1.7, 1.7], [T + 1.2, T + 3.0]);
+        let s = k.cut(s, a).unwrap();
+        k.cut(s, c).unwrap()
+    };
+
+    // Terminal block, three poles of 5.08 mm, wires from the front.
+    let terminal = {
+        let (x0, y0, y1, h) = (10.0, 2.0, 10.5, 10.0);
+        let body = bx(&mut k, [x0, x0 + 15.24], [y0, y1], [T, T + h]);
+        let front = edges_where(&mut k, body, |lo, hi| {
+            near(lo[1], y0) && near(hi[1], y0) && near(lo[2], T + h) && near(hi[2], T + h)
+        });
+        let mut body = k.chamfer(body, &front, 2.5).unwrap();
+        for i in 0..3 {
+            let x = x0 + 2.54 + 5.08 * f64::from(i);
+            let wire = bx(
+                &mut k,
+                [x - 1.6, x + 1.6],
+                [y0 - 1.0, y0 + 5.0],
+                [T + 1.6, T + 5.2],
+            );
+            body = k.cut(body, wire).unwrap();
+            let s = cyl(&mut k, x, y0 + 5.2, [T + 6.5, T + h + 1.0], 1.8);
+            body = k.cut(body, s).unwrap();
+        }
+        body
+    };
+
+    // Two electrolytic capacitors.
+    let cap = {
+        let c = cyl(&mut k, 0.0, 0.0, [T, T + 12.5], 5.0);
+        let top = edges_where(&mut k, c, |lo, hi| {
+            near(lo[2], T + 12.5) && near(hi[2], T + 12.5)
+        });
+        let c = k.fillet(c, &top, 0.8).unwrap();
+        let g = k.make_torus(5.0, 0.45).unwrap();
+        let g = k.translate(g, 0.0, 0.0, T + 2.2).unwrap();
+        k.cut(c, g).unwrap()
+    };
+
+    // Relay.
+    let relay = {
+        let r = bx(&mut k, [6.0, 21.5], [16.0, 35.0], [T, T + 15.0]);
+        let top = edges_where(&mut k, r, |lo, hi| {
+            near(lo[2], T + 15.0) && near(hi[2], T + 15.0)
+        });
+        k.chamfer(r, &top, 0.8).unwrap()
+    };
+
+    // Three indicator LEDs (one shape, placed three times).
+    let led = {
+        let flange = cyl(&mut k, 0.0, 0.0, [T, T + 1.0], 1.9);
+        let body = cyl(&mut k, 0.0, 0.0, [T, T + 3.2], 1.5);
+        let dome = k.make_sphere(1.5).unwrap();
+        let dome = k.translate(dome, 0.0, 0.0, T + 3.2).unwrap();
+        let s = k.fuse(flange, body).unwrap();
+        k.fuse(s, dome).unwrap()
+    };
+
+    // IC in a flat package with a pin 1 mark.
+    let ic = {
+        let p = bx(&mut k, [46.0, 53.0], [21.0, 28.0], [T, T + 0.9]);
+        let dot = cyl(&mut k, 47.0, 22.0, [T + 0.75, T + 2.0], 0.45);
+        k.cut(p, dot).unwrap()
+    };
+
+    // Network jack, opening to the right, over the board edge.
+    let jack = {
+        let j = bx(&mut k, [62.0, 83.0], [9.0, 25.0], [T, T + 13.5]);
+        let cavity = bx(&mut k, [70.0, 84.0], [11.15, 22.85], [T + 2.6, T + 10.4]);
+        let latch = bx(&mut k, [70.0, 84.0], [14.0, 20.0], [T + 10.3, T + 12.2]);
+        let j = k.cut(j, cavity).unwrap();
+        k.cut(j, latch).unwrap()
+    };
+
+    // Pin header 2 x 5.
+    let header = bx(&mut k, [8.0, 20.7], [42.0, 47.08], [T, T + 2.5]);
+    let pins = {
+        let mut all = Vec::new();
+        for row in 0..2 {
+            for col in 0..5 {
+                let x = 9.27 + 2.54 * f64::from(col);
+                let y = 43.27 + 2.54 * f64::from(row);
+                all.push(bx(
+                    &mut k,
+                    [x - 0.32, x + 0.32],
+                    [y - 0.32, y + 0.32],
+                    [T + 2.5, T + 8.5],
+                ));
+            }
+        }
+        k.make_compound(&all).unwrap()
+    };
+
+    // Heat sink with five fins and the regulator screwed to its face.
+    let sink = {
+        let mut s = bx(&mut k, [30.0, 52.0], [36.0, 48.0], [T, T + 25.0]);
+        for i in 0..4 {
+            let x = 30.0 + 2.4 + 4.9 * f64::from(i);
+            let slot = bx(&mut k, [x, x + 2.5], [39.0, 49.0], [T - 1.0, T + 26.0]);
+            s = k.cut(s, slot).unwrap();
+        }
+        s
+    };
+    let regulator = {
+        let tab = bx(&mut k, [36.0, 46.0], [34.7, 36.0], [T + 3.0, T + 18.5]);
+        let body = bx(&mut k, [36.0, 46.0], [31.5, 34.7], [T + 3.0, T + 12.0]);
+        let mut r = k.fuse(tab, body).unwrap();
+        let hole = k.make_cylinder(1.8, 6.0).unwrap();
+        // Along y: turn the cylinder about the x axis.
+        let hole = k
+            .rotate(
+                hole,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                -std::f64::consts::FRAC_PI_2,
+            )
+            .unwrap();
+        let hole = k.translate(hole, 41.0, 32.0, T + 15.7).unwrap();
+        r = k.cut(r, hole).unwrap();
+        for i in 0..3 {
+            let x = 38.46 + 2.54 * f64::from(i);
+            let lead = bx(&mut k, [x - 0.4, x + 0.4], [32.7, 33.2], [T, T + 3.0]);
+            r = k.fuse(r, lead).unwrap();
+        }
+        r
+    };
+
+    // Toroidal choke, lying flat.
+    let choke = {
+        let t = k.make_torus(6.5, 2.8).unwrap();
+        k.translate(t, 64.0, 37.0, T + 2.8).unwrap()
+    };
+
+    let doc = k.xcaf_new_document().unwrap();
+    let empty = k.make_compound(&[]).unwrap();
+    let root = k.xcaf_add_assembly(doc, empty).unwrap();
+    k.xcaf_set_name(doc, root, "controller-module").unwrap();
+    let add = |k: &mut OcctKernel, s: ShapeHandle, name: &str, at: (f64, f64), c: [f64; 3]| {
+        let l = k
+            .xcaf_add_component(doc, root, s, at.0, at.1, 0.0, 0.0, 0.0, 0.0)
+            .unwrap();
+        k.xcaf_set_name(doc, l, name).unwrap();
+        k.xcaf_set_color(doc, l, c[0], c[1], c[2]).unwrap();
+    };
+    let o = (0.0, 0.0);
+    add(&mut k, board, "board", o, [0.10, 0.38, 0.20]);
+    for (i, at) in holes.into_iter().enumerate() {
+        add(
+            &mut k,
+            standoff,
+            &format!("standoff_{}", i + 1),
+            at,
+            [0.78, 0.66, 0.30],
+        );
+        add(
+            &mut k,
+            screw,
+            &format!("screw_{}", i + 1),
+            at,
+            [0.72, 0.73, 0.76],
+        );
+    }
+    add(&mut k, terminal, "terminal_block", o, [0.20, 0.55, 0.30]);
+    add(&mut k, cap, "capacitor_1", (33.0, 12.0), [0.12, 0.13, 0.30]);
+    add(&mut k, cap, "capacitor_2", (45.0, 12.0), [0.12, 0.13, 0.30]);
+    add(&mut k, relay, "relay", o, [0.18, 0.42, 0.78]);
+    for (i, c) in [[0.85, 0.15, 0.12], [0.90, 0.72, 0.10], [0.15, 0.70, 0.25]]
+        .into_iter()
+        .enumerate()
+    {
+        add(
+            &mut k,
+            led,
+            &format!("led_{}", i + 1),
+            (27.0 + 5.0 * i as f64, 25.0),
+            c,
+        );
+    }
+    add(&mut k, ic, "controller", o, [0.16, 0.16, 0.18]);
+    add(&mut k, jack, "network_jack", o, [0.76, 0.77, 0.80]);
+    add(&mut k, header, "header_body", o, [0.12, 0.12, 0.12]);
+    add(&mut k, pins, "header_pins", o, [0.85, 0.68, 0.22]);
+    add(&mut k, sink, "heat_sink", o, [0.62, 0.63, 0.66]);
+    add(&mut k, regulator, "regulator", o, [0.14, 0.14, 0.15]);
+    add(&mut k, choke, "choke", o, [0.74, 0.46, 0.20]);
+    std::fs::write(
+        fixtures().join("controller-module.step"),
+        k.xcaf_export_step(doc).unwrap(),
+    )
+    .unwrap();
+}

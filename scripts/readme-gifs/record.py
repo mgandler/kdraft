@@ -21,7 +21,11 @@ of them, and `--assemble DIR` turns the captured frames into GIFs later,
 here or elsewhere. The KiCad project is expected in DIR/demo/.
 
 The board is KiCad's demo "RoyalBlue54L Feather" (Lord's Boards,
-CERN-OHL-P v2), fetched by scripts/fetch-fixtures.sh.
+CERN-OHL-P v2), fetched by scripts/fetch-fixtures.sh. The STEP model of
+the scene `step-views` is kdraft's own (fixtures/step/
+controller-module.step, made by the test `write_demo_model`); that scene
+needs a build with the `step` feature (the default) and, the first time,
+about a minute for the kernel.
 """
 
 import argparse
@@ -38,6 +42,7 @@ FPS = 20  # frames per second while something moves
 BAR = 38  # caption bar under the frame, px
 BOARD = "RoyalBlue54L-Feather"
 START = f"../demo/{BOARD}.kicad_pcb"  # seen from a scene's folder
+MODEL = "controller-module.step"
 DEMO = ROOT / "fixtures-ext" / "10"
 
 CURSOR = [(0, 0), (0, 17), (4, 13), (7, 20), (10, 19), (7, 12), (12, 12)]
@@ -54,6 +59,10 @@ class Rec:
         self.pointer = (W * 0.55, H * 0.55)
         self.caption = ""
         self.show_pointer = True
+        # GIF colours: by default 160, chosen from what changes between
+        # frames; True takes 256 from all frames (scenes with shaded
+        # pictures, whose colours cover few pixels for a short time).
+        self.full_palette = False
 
     def raw(self, **step):
         self.steps.append(step)
@@ -445,12 +454,93 @@ def scene_kicad_layers():
     return r
 
 
+# Model views: the inspector of a selected model view.
+MV_VIEW = (760, 330)  # the isometric view on the page
+MV_ORIENTATION = (1070, 333)
+MV_LIST = {"dimetric": (1034, 551), "free": (1022, 578)}
+MV_TURN, MV_TILT = (1008, 362), (1090, 362)  # the fields' letters: drag to change
+MV_STYLE = {"Lines": (1021, 392), "Dashed": (1071, 392), "Shaded": (1121, 392), "Both": (1171, 392)}
+
+
+def _scrub(r, x, y, sec_per_step=0.1):
+    """One step of a drag on a number field: the view is drawn again."""
+    r.pointer = (x, y)
+    r.raw(move=[x, y])
+    r.settle()
+    r.shot(sec_per_step)
+
+
+def scene_step_views():
+    r = Rec("step-views", f"../demo/{MODEL}")
+    r.full_palette = True
+    r.wait(3000)
+    for _ in range(4):  # the first run compiles the kernel
+        r.settle()
+    r.ui("clear_toasts")
+    r.settle()
+    r.park(640, 640)
+    r.say("kdraft-gui controller-module.step: front, top and right views, an isometric view, overall dimensions")
+    r.hold(2.8)
+    r.say("Model views are line drawings with the hidden lines removed, from any direction")
+    r.click(*MV_VIEW, sec=0.8)
+    r.ui("fit_selection")
+    r.ui("zoom_out")
+    r.settle()
+    r.wait(600)
+    r.settle()
+    r.hold(1.2)
+    r.click(*MV_ORIENTATION, sec=0.7)
+    r.hold(0.7)
+    r.click(*MV_LIST["dimetric"], sec=0.4)
+    r.wait(400)
+    r.settle()
+    r.hold(1.6)
+    r.say("Free direction: drag the turn and tilt angles")
+    r.click(*MV_ORIENTATION, sec=0.5)
+    r.hold(0.5)
+    r.click(*MV_LIST["free"], sec=0.4)
+    r.wait(400)
+    r.settle()
+    r.hold(1.0)
+    # One degree per pixel: a full turn, the pointer leaving the field
+    # towards the lower left (below the view).
+    x0, y0 = MV_TURN
+    r.move(x0, y0, 0.6)
+    r.raw(press=[x0, y0])
+    r.shot(0.15, click=True)
+    steps = 45
+    for k in range(1, steps + 1):
+        _scrub(r, x0 - 360 * k / steps, y0 + 290 * min(1.0, 2.2 * k / steps))
+    r.raw(release=[x0 - 360, y0 + 290])
+    r.settle()
+    r.hold(0.8)
+    x0, y0 = MV_TILT
+    r.move(x0, y0, 0.8)
+    r.raw(press=[x0, y0])
+    r.shot(0.15, click=True)
+    for dx in [*range(4, 49, 4), *range(44, 11, -4)]:
+        _scrub(r, x0 + dx, y0, 0.1)
+    r.raw(release=[x0 + 12, y0])
+    r.settle()
+    r.hold(1.0)
+    r.say("Hidden lines dashed, or shaded with the parts' colours under the lines")
+    for style, sec in [("Dashed", 2.0), ("Both", 2.6)]:
+        x, y = MV_STYLE[style]
+        r.click(x, y, sec=0.6)
+        r.wait(400)
+        r.settle()
+        r.move(x - 20, y + 62, 0.3)  # off the button, so that it can be read
+        r.hold(sec)
+    return r
+
+
 SCENES = {
     "drawing-set": scene_set,
     "annotate": scene_annotate,
     "arrange": scene_arrange,
     "colours": scene_colours,
     "net-groups": scene_net_groups,
+    "step-views": scene_step_views,
     "kicad-3d": scene_kicad_3d,
     "kicad-layers": scene_kicad_layers,
 }
@@ -482,9 +572,10 @@ def prepare(work):
         shutil.rmtree(work)
     work.mkdir(parents=True)
     demo = work.parent / "demo"
+    demo.mkdir(parents=True, exist_ok=True)
+    shutil.copy(ROOT / "fixtures" / "step" / MODEL, demo / MODEL)
     if (demo / f"{BOARD}.kicad_pcb").exists():
         return
-    demo.mkdir(parents=True, exist_ok=True)
     for ext in ("kicad_pcb", "kicad_pro"):
         src = DEMO / f"royalblue54L_feather__{BOARD}.{ext}"
         if not src.exists():
@@ -494,7 +585,7 @@ def prepare(work):
 
 def emit(rec, work):
     (work / "steps.json").write_text(json.dumps(rec.steps))
-    meta = {"start": rec.start, "size": [W, H], "frames": rec.frames}
+    meta = {"start": rec.start, "size": [W, H], "frames": rec.frames, "full_palette": rec.full_palette}
     (work / "frames.json").write_text(json.dumps(meta, indent=1))
 
 
@@ -553,10 +644,8 @@ def assemble(work, out, only=None):
     lines.append(f"file {last}")  # the concat demuxer needs the last file twice
     (done / "frames.txt").write_text("\n".join(lines) + "\n")
     out.parent.mkdir(parents=True, exist_ok=True)
-    vf = (
-        "split[a][b];[a]palettegen=max_colors=160:stats_mode=diff[p];"
-        "[b][p]paletteuse=dither=none:diff_mode=rectangle"
-    )
+    gen = "max_colors=256:stats_mode=full" if meta.get("full_palette") else "max_colors=160:stats_mode=diff"
+    vf = f"split[a][b];[a]palettegen={gen}[p];[b][p]paletteuse=dither=none:diff_mode=rectangle"
     subprocess.run(
         ["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-i", "frames.txt",
          "-vf", vf, "-fps_mode", "vfr", "-loop", "0", str(out.resolve())],
