@@ -162,22 +162,24 @@ pub fn reference_choices(s: &Session) -> Vec<PageChoices> {
         .collect()
 }
 
-/// Works out the pages without changing the document.
-pub fn plan(s: &mut Session, a: &LayerPagesArgs) -> R<Plan> {
-    let board = s
-        .board_arc()
-        .ok_or_else(|| EngineError::invalid("open a board first: the layer names come from it"))?;
-    let layers: Vec<String> = match &a.layers {
+/// The layers of a command: those given, else those of the set (default
+/// copper); at least one, all of them on the board.
+pub(crate) fn resolve_layers(
+    board: &kdraft_board::Board,
+    layers: Option<&Vec<String>>,
+    set: Option<&str>,
+) -> R<Vec<String>> {
+    let layers: Vec<String> = match layers {
         Some(l) => l.clone(),
         None => {
-            let set = a.set.as_deref().unwrap_or("copper");
+            let set = set.unwrap_or("copper");
             if !LAYER_SETS.contains(&set) {
                 return Err(EngineError::invalid(format!(
                     "unknown layer set {set:?} (one of {})",
                     LAYER_SETS.join(", ")
                 )));
             }
-            layer_set(&board, set)
+            layer_set(board, set)
         }
     };
     if layers.is_empty() {
@@ -193,6 +195,15 @@ pub fn plan(s: &mut Session, a: &LayerPagesArgs) -> R<Plan> {
             "the board has no layer {bad}"
         )));
     }
+    Ok(layers)
+}
+
+/// Works out the pages without changing the document.
+pub fn plan(s: &mut Session, a: &LayerPagesArgs) -> R<Plan> {
+    let board = s
+        .board_arc()
+        .ok_or_else(|| EngineError::invalid("open a board first: the layer names come from it"))?;
+    let layers = resolve_layers(&board, a.layers.as_ref(), a.set.as_deref())?;
     let common = a
         .common
         .clone()

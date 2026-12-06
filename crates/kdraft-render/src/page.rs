@@ -421,6 +421,32 @@ fn render_3d_view(
     (out, warnings)
 }
 
+/// The label of a layer view: which layers it shows, as the board names
+/// them ("LAYER F.Cu"). Edge.Cuts is left out when it accompanies other
+/// layers (it is the outline in nearly every layer view); more than three
+/// are counted ("LAYERS F.Cu, In1.Cu, In2.Cu +5").
+pub fn layer_view_name(layers: &[String], side: ViewSide) -> String {
+    let named: Vec<&str> = if layers.len() > 1 {
+        layers
+            .iter()
+            .map(String::as_str)
+            .filter(|l| *l != "Edge.Cuts")
+            .collect()
+    } else {
+        layers.iter().map(String::as_str).collect()
+    };
+    let mut s = match named.len() {
+        0 => "LAYER".to_string(),
+        1 => format!("LAYER {}", named[0]),
+        n if n <= 3 => format!("LAYERS {}", named.join(", ")),
+        n => format!("LAYERS {} +{}", named[..3].join(", "), n - 3),
+    };
+    if side == ViewSide::Back {
+        s.push_str(" (BOTTOM)");
+    }
+    s
+}
+
 /// Groups a net legend lists: `(groups all)` every group, otherwise the
 /// groups that views on the legend's page draw in colour (every group when
 /// none does, so a new legend is never empty).
@@ -683,6 +709,7 @@ fn render_view(
         (ViewKind::Assembly, ViewSide::Back) => "ASSEMBLY BOTTOM (VIEWED FROM BOTTOM)".to_string(),
         (ViewKind::Drill, _) => "DRILL DRAWING".to_string(),
         (ViewKind::Fabrication, _) => "FABRICATION".to_string(),
+        (ViewKind::Layer, side) => layer_view_name(&v.layers, side),
         (k, ViewSide::Back) => format!("{} (BOTTOM)", k.as_str().to_uppercase()),
         (k, ViewSide::Front) => k.as_str().to_uppercase(),
     };

@@ -132,7 +132,8 @@ by a person; `docs/PLAN.md` holds the architecture and the roadmap.
   job with several possible board steps asks which one to draw.
 - **Placement links.** A view can follow another view's position, scale,
   rotation and colours across pages. "Layer pages" creates one page per
-  copper layer, all at the same place.
+  copper layer, all at the same place; "Place layer view" in the same
+  window puts the layers side by side on one page instead, not linked.
 - **Checks.** `kdraft check` and the editor report broken anchors, a
   board that changed since the drawing was made, overflowing tables,
   overlaps and designators that could not be placed.

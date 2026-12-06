@@ -185,6 +185,50 @@ fn layer_pages_window_creates_one_page_per_layer() {
     }
 }
 
+/// "Place layer view" in the Layer pages window: the chosen layers as
+/// views on the current page, linked to nothing, instead of pages.
+#[test]
+fn layer_pages_window_places_unlinked_views_on_the_page() {
+    let mut h = harness();
+    h.run_steps(3);
+    h.state_mut().cmd("page.add", json!({}));
+    h.run_steps(2);
+    let n0 = h.state().s.doc().pages.len();
+    let cur = h.state().s.current_page_index().unwrap();
+    h.state_mut().open_layer_pages();
+    h.run_steps(3);
+    // The default choice here is the two copper layers.
+    h.get_by_label("Place 2 layer views").click();
+    h.run_steps(3);
+    let s = &h.state().s;
+    assert!(h.state().layer_pages.is_none(), "the window closes");
+    assert_eq!(s.doc().pages.len(), n0, "no new pages");
+    assert_eq!(s.current_page_index(), Some(cur));
+    let page = &s.doc().pages[cur];
+    let views: Vec<_> = page.views().collect();
+    assert_eq!(
+        views
+            .iter()
+            .map(|v| v.layers[0].as_str())
+            .collect::<Vec<_>>(),
+        ["F.Cu", "B.Cu"]
+    );
+    for v in &views {
+        assert!(page.item(&v.id).unwrap().link().is_none());
+    }
+    assert_eq!(s.selection.items.len(), 2);
+    // One layer: the button says so.
+    h.state_mut().open_layer_pages();
+    h.run_steps(2);
+    let mut d = h.state().layer_pages.clone().unwrap();
+    d.chosen = vec!["F.SilkS".into()];
+    h.state_mut().layer_pages = Some(d);
+    h.run_steps(2);
+    h.get_by_label("Place layer view").click();
+    h.run_steps(3);
+    assert_eq!(h.state().s.doc().pages[cur].views().count(), 3);
+}
+
 #[test]
 fn layer_pages_window_from_an_empty_page() {
     let mut h = harness();

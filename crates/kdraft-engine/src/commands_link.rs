@@ -127,6 +127,23 @@ pub(crate) fn register(r: &mut Registry) {
         ),
         crate::layer_pages::run,
     );
+    r.add(
+        spec(
+            "view.place_layers",
+            "Place layer views",
+            CommandKind::Edit,
+            "Places one view per board layer on one page, side by side and not linked to each other: each can be moved, scaled and turned on its own (use Layer pages for one page per layer at the same place). The views share one scale, by default the largest standard scale at which they fit the drawing area as a grid; each view's label names its layer.",
+            vec![
+                opt("page", T::String, "page id (default: the current page)"),
+                opt("layers", T::StringList, "layer names (default: from set)"),
+                opt("set", T::Enum { values: LAYER_SETS }, "layer set when no layers are given (default copper)"),
+                opt("common", T::StringList, "layers added to every view (default [\"Edge.Cuts\"]; [] for none)"),
+                opt("scale", T::Number, "scale of every view (default: the largest standard scale at which all fit)"),
+                opt("columns", T::Integer, "views per row (default: what gives the largest scale)"),
+            ],
+        ),
+        crate::layer_views::run,
+    );
 }
 
 fn parse_follow(v: &[String]) -> R<Vec<Follow>> {

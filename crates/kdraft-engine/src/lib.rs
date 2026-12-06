@@ -15,6 +15,7 @@ mod commands_style;
 pub mod enable;
 mod error;
 pub mod layer_pages;
+pub mod layer_views;
 pub mod links;
 pub mod meta;
 pub mod models;

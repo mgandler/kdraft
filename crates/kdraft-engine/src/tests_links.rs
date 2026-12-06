@@ -336,6 +336,135 @@ fn duplicates_cycles_chains_and_round_trip() {
     assert_eq!(Document::parse(&text).unwrap(), *s.doc());
 }
 
+fn page_items(s: &Session, pi: usize) -> usize {
+    s.doc().pages[pi].items.len()
+}
+
+/// `view.place_layers`: the layers side by side on one page, the views
+/// linked to nothing; a layer view's label names its layer.
+#[test]
+fn layer_views_are_placed_on_one_page_and_not_linked() {
+    let r = Registry::new();
+    let mut s = session();
+    r.execute(&mut s, "page.add", json!({})).unwrap();
+    let pi = s.current_page_index().unwrap();
+    let pages = s.doc().pages.len();
+    let o = r
+        .execute(
+            &mut s,
+            "view.place_layers",
+            json!({ "layers": ["F.Cu", "B.Cu", "F.SilkS"] }),
+        )
+        .unwrap();
+    assert_eq!(s.doc().pages.len(), pages, "no new page");
+    assert_eq!(o.created.len(), 3, "{o:?}");
+    assert_eq!(page_items(&s, pi), 3, "views only");
+    assert!(
+        o.messages[0].starts_with("Placed 3 layer views on page"),
+        "{o:?}"
+    );
+    let area = s.drawing_area(pi).unwrap();
+    let page = s.doc().pages[pi].clone();
+    let views: Vec<&kdraft_doc::View> = page.views().collect();
+    assert_eq!(views.len(), 3);
+    for (v, layer) in views.iter().zip(["F.Cu", "B.Cu", "F.SilkS"]) {
+        assert_eq!(v.kind, kdraft_doc::ViewKind::Layer);
+        assert_eq!(v.layers, vec![layer.to_string(), "Edge.Cuts".to_string()]);
+        assert_eq!(v.scale, views[0].scale, "one scale for all");
+        let it = page.item(&v.id).unwrap();
+        assert!(it.link().is_none(), "the views follow nothing");
+        // Inside the drawing area.
+        let b = s.item_bounds(it).unwrap();
+        assert!(
+            b.min.x >= area.min.x
+                && b.max.x <= area.max.x
+                && b.min.y >= area.min.y
+                && b.max.y <= area.max.y,
+            "{b:?} in {area:?}"
+        );
+    }
+    // No two views overlap.
+    for (i, a) in views.iter().enumerate() {
+        for b in &views[i + 1..] {
+            let (a, b) = (
+                s.item_bounds(page.item(&a.id).unwrap()).unwrap(),
+                s.item_bounds(page.item(&b.id).unwrap()).unwrap(),
+            );
+            assert!(
+                a.max.x <= b.min.x
+                    || b.max.x <= a.min.x
+                    || a.max.y <= b.min.y
+                    || b.max.y <= a.min.y
+            );
+        }
+    }
+    // The new views are selected.
+    assert_eq!(
+        s.selection.items,
+        views.iter().map(|v| v.id.clone()).collect::<Vec<_>>()
+    );
+    // Moving one view leaves the others.
+    let (first, second) = (views[0].id.clone(), views[1].id.clone());
+    let at = |s: &Session, id: &kdraft_doc::Id| s.find_item(id).unwrap().1.position().unwrap();
+    let (p0, p1) = (at(&s, &first), at(&s, &second));
+    r.execute(
+        &mut s,
+        "item.move",
+        json!({ "ids": [first.0], "delta": [7.0, -3.0] }),
+    )
+    .unwrap();
+    let q0 = at(&s, &first);
+    assert!((q0.x - p0.x - 7.0).abs() < 1e-9 && (q0.y - p0.y + 3.0).abs() < 1e-9);
+    assert_eq!(at(&s, &second), p1);
+    // One undo step; the file round trip holds.
+    let text = s.doc().to_text().unwrap();
+    assert_eq!(Document::parse(&text).unwrap(), *s.doc());
+    s.undo();
+    s.undo();
+    assert_eq!(page_items(&s, pi), 0);
+    // The label of a layer view says which layer.
+    assert_eq!(
+        kdraft_render::page::layer_view_name(
+            &["F.Cu".to_string(), "Edge.Cuts".to_string()],
+            kdraft_doc::ViewSide::Front
+        ),
+        "LAYER F.Cu"
+    );
+    assert_eq!(
+        kdraft_render::page::layer_view_name(
+            &["Edge.Cuts".to_string()],
+            kdraft_doc::ViewSide::Back
+        ),
+        "LAYER Edge.Cuts (BOTTOM)"
+    );
+    let many: Vec<String> = ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu", "Edge.Cuts"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    assert_eq!(
+        kdraft_render::page::layer_view_name(&many, kdraft_doc::ViewSide::Front),
+        "LAYERS F.Cu, In1.Cu, In2.Cu +1"
+    );
+    // A scale and a column count of one's own, no common layer.
+    let o = r
+        .execute(
+            &mut s,
+            "view.place_layers",
+            json!({ "set": "copper", "scale": 0.5, "columns": 1, "common": [] }),
+        )
+        .unwrap();
+    assert_eq!(o.created.len(), 2, "{o:?}");
+    let vs: Vec<&kdraft_doc::View> = s.doc().pages[pi].views().collect();
+    assert_eq!(vs[0].layers, vec!["F.Cu".to_string()]);
+    assert_eq!(vs[0].scale, 0.5);
+    assert!((vs[0].at.x - vs[1].at.x).abs() < 1e-9 && vs[0].at.y < vs[1].at.y);
+    // Errors say what is wrong.
+    let e = r
+        .execute(&mut s, "view.place_layers", json!({ "layers": ["Nope"] }))
+        .unwrap_err();
+    assert!(e.to_string().contains("no layer Nope"), "{e}");
+}
+
 #[test]
 fn layer_pages_create_linked_single_layer_views_and_update() {
     let r = Registry::new();

@@ -1041,6 +1041,29 @@ here (tests, CLI exports, headless editor screenshots).
   is dragged each step asks the worker for a new cut in the background
   (the picture follows when it is done; not measured for feel).
 
+## Page delete crash, layer views on one page (2026-12-06)
+
+- Reported by the user: deleting a page that is not the last crashed the
+  editor. The page's context menu runs inside the loop over the page
+  rows; after "Remove page" the loop went on with the old count and
+  indexed past the end. The loop now stops when a page is gone (the rows
+  are drawn in the next frame). Test:
+  `a_page_before_the_last_is_deleted_from_its_menu` (it reproduced the
+  panic before the fix). Deleting through the Page menu or the command
+  was not affected.
+- Asked for by the user: "Place layer view" in the Layer pages window,
+  command `view.place_layers`: the chosen layers as unlinked views on the
+  current page, in a grid at one fitted scale. Tests:
+  `layer_views_are_placed_on_one_page_and_not_linked`,
+  `grid_takes_the_largest_scale`,
+  `layer_pages_window_places_unlinked_views_on_the_page`; seen in a
+  headless screenshot (8 copper layers of the demo board, 3 x 3 at 2:1).
+  The grid ignores items already on the page.
+- A layer view's label said "LAYER   SCALE 2:1" whatever it showed; it now
+  names its layers ("LAYER F.Cu   SCALE 2:1"). This changes the label of
+  existing layer views in exports.
+- Not tried by a person.
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and

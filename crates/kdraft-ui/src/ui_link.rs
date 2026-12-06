@@ -39,6 +39,15 @@ impl LayerPagesDialog {
             "use_current_page": self.use_current,
         })
     }
+
+    /// The arguments of `view.place_layers`: the same layers as views on
+    /// the current page, not linked.
+    pub fn place_args(&self) -> serde_json::Value {
+        json!({
+            "layers": self.chosen,
+            "common": if self.common { vec!["Edge.Cuts"] } else { Vec::new() },
+        })
+    }
 }
 
 impl App {
@@ -359,8 +368,12 @@ impl App {
         let args: lp::LayerPagesArgs = serde_json::from_value(d.args()).unwrap_or_default();
         let plan = lp::plan(&mut self.s, &args);
         let t = self.tokens();
+        let place_args: kdraft_engine::layer_views::PlaceArgs =
+            serde_json::from_value(d.place_args()).unwrap_or_default();
+        let place_plan = kdraft_engine::layer_views::plan(&mut self.s, &place_args);
         let mut open = true;
         let mut run = false;
+        let mut place = false;
         egui::Window::new("Layer pages")
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
@@ -475,12 +488,38 @@ impl App {
                     }
                 };
                 let n = plan.as_ref().map_or(0, |p| p.layers.len());
-                if w::button(ui, None, &format!("Create {n} page(s)"), true, ok).clicked() {
-                    run = true;
-                }
+                ui.horizontal(|ui| {
+                    if w::button(ui, None, &format!("Create {n} page(s)"), true, ok).clicked() {
+                        run = true;
+                    }
+                    // The same layers as views on the current page, linked
+                    // to nothing.
+                    let m = d.chosen.len();
+                    let label = if m == 1 {
+                        "Place layer view".to_string()
+                    } else {
+                        format!("Place {m} layer views")
+                    };
+                    let hint = match &place_plan {
+                        Ok(p) => format!(
+                            "On this page instead of on pages of their own: {}. Each can be moved and scaled on its own.",
+                            p.summary()
+                        ),
+                        Err(e) => e.to_string(),
+                    };
+                    if w::button(ui, None, &label, false, place_plan.is_ok())
+                        .on_hover_text(hint)
+                        .clicked()
+                    {
+                        place = true;
+                    }
+                });
             });
         if run {
             self.cmd("view.pages_per_layer", d.args());
+            self.layer_pages = None;
+        } else if place {
+            self.cmd("view.place_layers", d.place_args());
             self.layer_pages = None;
         } else if open {
             self.layer_pages = Some(d);
