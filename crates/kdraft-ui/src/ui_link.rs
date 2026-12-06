@@ -26,6 +26,9 @@ pub struct LayerPagesDialog {
     pub at_end: bool,
     /// Use the (empty, untitled) current page as the first layer page.
     pub use_current: bool,
+    /// Opened as "Place layer views": the layers as views on the current
+    /// page only, without the options for pages.
+    pub place_only: bool,
 }
 
 impl LayerPagesDialog {
@@ -374,8 +377,12 @@ impl App {
         let mut open = true;
         let mut run = false;
         let mut place = false;
-        egui::Window::new("Layer pages")
-            .pivot(egui::Align2::CENTER_CENTER)
+        egui::Window::new(if d.place_only {
+            "Place layer views"
+        } else {
+            "Layer pages"
+        })
+        .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
             .open(&mut open)
             .collapsible(false)
@@ -383,12 +390,15 @@ impl App {
             .default_width(360.0)
             .show(ctx, |ui| {
                 ui.label(
-                    egui::RichText::new(
-                        "One page per layer, each with a view of that layer at the same position, scale and rotation.",
-                    )
+                    egui::RichText::new(if d.place_only {
+                        "One view per layer on this page, side by side and not linked: each can be moved, scaled and turned on its own."
+                    } else {
+                        "One page per layer, each with a view of that layer at the same position, scale and rotation."
+                    })
                     .font(text::small()),
                 );
                 ui.add_space(4.0);
+                if !d.place_only {
                 ui.label(egui::RichText::new("Placement reference").strong());
                 egui::ScrollArea::vertical()
                     .id_salt("lp-ref")
@@ -425,6 +435,7 @@ impl App {
                         }
                     });
                 ui.add_space(4.0);
+                }
                 ui.label(egui::RichText::new("Layers").strong());
                 ui.horizontal_wrapped(|ui| {
                     for (label, set) in [
@@ -464,32 +475,53 @@ impl App {
                             }
                         }
                     });
-                ui.checkbox(&mut d.common, "Add Edge.Cuts to every page");
+                ui.checkbox(
+                    &mut d.common,
+                    if d.place_only {
+                        "Add Edge.Cuts to every view"
+                    } else {
+                        "Add Edge.Cuts to every page"
+                    },
+                );
                 ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.radio_value(&mut d.at_end, false, "After the current page");
-                    ui.radio_value(&mut d.at_end, true, "At the end");
-                });
-                if let (true, Some(c)) = (reusable, cur) {
-                    ui.checkbox(
-                        &mut d.use_current,
-                        format!("Use the empty page {} as the first layer page", c + 1),
-                    );
+                let mut ok = false;
+                if d.place_only {
+                    match &place_plan {
+                        Ok(p) => {
+                            ui.label(egui::RichText::new(p.summary()).font(text::small()));
+                        }
+                        Err(e) => {
+                            ui.colored_label(t.danger, e.to_string());
+                        }
+                    }
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.radio_value(&mut d.at_end, false, "After the current page");
+                        ui.radio_value(&mut d.at_end, true, "At the end");
+                    });
+                    if let (true, Some(c)) = (reusable, cur) {
+                        ui.checkbox(
+                            &mut d.use_current,
+                            format!("Use the empty page {} as the first layer page", c + 1),
+                        );
+                    }
+                    ui.add_space(4.0);
+                    ok = match &plan {
+                        Ok(p) => {
+                            ui.label(egui::RichText::new(p.summary()).font(text::small()));
+                            !p.layers.is_empty()
+                        }
+                        Err(e) => {
+                            ui.colored_label(t.danger, e.to_string());
+                            false
+                        }
+                    };
                 }
-                ui.add_space(4.0);
-                let ok = match &plan {
-                    Ok(p) => {
-                        ui.label(egui::RichText::new(p.summary()).font(text::small()));
-                        !p.layers.is_empty()
-                    }
-                    Err(e) => {
-                        ui.colored_label(t.danger, e.to_string());
-                        false
-                    }
-                };
                 let n = plan.as_ref().map_or(0, |p| p.layers.len());
                 ui.horizontal(|ui| {
-                    if w::button(ui, None, &format!("Create {n} page(s)"), true, ok).clicked() {
+                    if !d.place_only
+                        && w::button(ui, None, &format!("Create {n} page(s)"), true, ok).clicked()
+                    {
                         run = true;
                     }
                     // The same layers as views on the current page, linked
@@ -507,7 +539,7 @@ impl App {
                         ),
                         Err(e) => e.to_string(),
                     };
-                    if w::button(ui, None, &label, false, place_plan.is_ok())
+                    if w::button(ui, None, &label, d.place_only, place_plan.is_ok())
                         .on_hover_text(hint)
                         .clicked()
                     {
@@ -547,6 +579,16 @@ impl App {
             common: true,
             at_end: false,
             use_current,
+            place_only: false,
         });
+    }
+
+    /// Opens the same window for views on the current page only
+    /// (Insert > Place layer views…).
+    pub fn open_place_layer_views(&mut self) {
+        self.open_layer_pages();
+        if let Some(d) = &mut self.layer_pages {
+            d.place_only = true;
+        }
     }
 }

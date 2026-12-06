@@ -217,9 +217,21 @@ fn layer_pages_window_places_unlinked_views_on_the_page() {
         assert!(page.item(&v.id).unwrap().link().is_none());
     }
     assert_eq!(s.selection.items.len(), 2);
+    // Insert > Place layer views…: the same window for views only.
+    let e = h.state().entry("app.place_layer_views").unwrap();
+    assert!(h.state().enabled(&e));
+    h.state_mut().run_entry(&e);
+    h.run_steps(3);
+    assert!(h.state().layer_pages.as_ref().unwrap().place_only);
+    h.get_by_label("Place layer views");
+    assert!(
+        h.query_by_label_contains("Create ").is_none()
+            && h.query_by_label("Placement reference").is_none(),
+        "no options for pages"
+    );
+    h.get_by_label("Add Edge.Cuts to every view");
     // One layer: the button says so.
-    h.state_mut().open_layer_pages();
-    h.run_steps(2);
+    h.run_steps(1);
     let mut d = h.state().layer_pages.clone().unwrap();
     d.chosen = vec!["F.SilkS".into()];
     h.state_mut().layer_pages = Some(d);

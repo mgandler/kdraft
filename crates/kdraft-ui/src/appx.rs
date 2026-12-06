@@ -82,7 +82,7 @@ impl App {
                     // Without a selection the pick asks for the item first.
                     A::InsertModelView => has_doc,
                     A::LinkPick => has_doc,
-                    A::LayerPages => self.s.board().is_some(),
+                    A::LayerPages | A::PlaceLayerViews => self.s.board().is_some(),
                     A::RenumberCallouts => self
                         .s
                         .current_page()
@@ -207,6 +207,7 @@ impl App {
             }
             A::LinkPick => self.start_link_pick(),
             A::LayerPages => self.open_layer_pages(),
+            A::PlaceLayerViews => self.open_place_layer_views(),
             A::Settings => {
                 if self.prefs.is_some() {
                     self.prefs = None;

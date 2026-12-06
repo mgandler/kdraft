@@ -490,12 +490,13 @@ pages and all move together. From the command line:
 `kdraft doc new board.kicad_pcb -o out.kdraft --layer-pages copper`, or
 `kdraft cmd run out.kdraft --do view.pages_per_layer --args '{"set":"copper","reference":"new"}'`.
 
-**Place layer view** (the second button of the same window, "Place N
-layer views" for several): the chosen layers as views on the current page
+**Place layer views** (Insert > Place layer views…, the same window
+without the options for pages; also the second button of the Layer pages
+window, "Place N layer views"): the chosen layers as views on the current page
 instead of on pages of their own, side by side and linked to nothing, so
 each can be moved, scaled and turned on its own. They share one scale,
 the largest standard scale at which all fit the drawing area as a grid
-(the button's hover text says which, for example "8 layer views on page 2
+(the line above the button says which, for example "8 layer views on page 2
 at 2:1, not linked (3 x 3)"), stand in the middle of the grid's cells and
 are selected afterwards. "Add Edge.Cuts" applies as for pages; the
 placement reference and the page options do not. From the command line:

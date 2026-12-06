@@ -1051,8 +1051,19 @@ here (tests, CLI exports, headless editor screenshots).
   `a_page_before_the_last_is_deleted_from_its_menu` (it reproduced the
   panic before the fix). Deleting through the Page menu or the command
   was not affected.
-- Asked for by the user: "Place layer view" in the Layer pages window,
-  command `view.place_layers`: the chosen layers as unlinked views on the
+- Found while recording the animation `layer-views` and fixed: after a
+  change in the inspector (the document's palette), views whose render
+  jobs had to wait kept the old picture for good (five of eight layer
+  views stayed black). The inspector runs before the canvas in a frame;
+  the canvas then submitted jobs with the new key but the document
+  snapshot from the frame's start, and the old picture counted as up to
+  date. `want_texture` now takes a fresh snapshot when the document has
+  changed since. Test:
+  `a_palette_change_in_the_inspector_reaches_every_view` (fails without
+  the fix). This was in the editor since the render worker; it needed
+  more views on a page than render threads (one) to show.
+- Asked for by the user: Insert > Place layer views… (and "Place layer
+  view" in the Layer pages window), command `view.place_layers`: the chosen layers as unlinked views on the
   current page, in a grid at one fitted scale. Tests:
   `layer_views_are_placed_on_one_page_and_not_linked`,
   `grid_takes_the_largest_scale`,
