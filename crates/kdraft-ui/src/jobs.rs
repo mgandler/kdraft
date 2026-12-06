@@ -153,6 +153,9 @@ pub enum RasterWhat {
 
 pub struct RasterJob {
     pub inputs: Arc<RenderInputs>,
+    /// Document revision `inputs` was made from; comes back with the
+    /// result.
+    pub rev: u64,
     pub what: RasterWhat,
     pub key: Key,
     /// Zoom bucket (canvas) or a fixed size (thumbs).
@@ -166,6 +169,8 @@ pub struct RasterJob {
 
 pub struct RasterOut {
     pub key: Key,
+    /// Document revision the picture was made from.
+    pub rev: u64,
     pub bucket: i32,
     pub rgba: Vec<u8>,
     /// The pixels as egui's image, made on the worker by
@@ -208,6 +213,7 @@ pub fn run_raster(j: RasterJob) -> RasterOut {
     let fonts = Arc::clone(&j.inputs.fonts);
     let mut out = RasterOut {
         key: j.key,
+        rev: j.rev,
         bucket: j.bucket,
         rgba: Vec::new(),
         image: None,
@@ -814,6 +820,7 @@ mod tests {
         let inputs = Arc::new(inputs);
         let item = s.doc().pages[0].items[0].clone();
         let out = run_raster(RasterJob {
+            rev: 0,
             inputs: Arc::clone(&inputs),
             what: RasterWhat::Item {
                 item: Box::new(item.clone()),
@@ -833,6 +840,7 @@ mod tests {
         assert!(out.region.min.x <= frame.min.x && out.region.max.x >= frame.max.x);
         let page = inputs.doc.pages[2].id.clone();
         let t = run_raster(RasterJob {
+            rev: 0,
             inputs,
             what: RasterWhat::Thumb { page },
             key: [0; 32],
@@ -872,6 +880,7 @@ mod samples {
         let inputs = Arc::new(inputs);
         for page in 0..s.doc().pages.len() {
             let out = run_raster(RasterJob {
+                rev: 0,
                 inputs: Arc::clone(&inputs),
                 what: RasterWhat::Thumb {
                     page: s.doc().pages[page].id.clone(),

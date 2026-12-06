@@ -245,3 +245,54 @@ fn layer_pages_with_a_raw_reference_colour_are_matched() {
     let paper = kdraft_doc::palette::Palette::builtin("KiCad Default (paper)").unwrap();
     assert_eq!(edge(&h, &rv), paper.layer("Edge.Cuts").unwrap());
 }
+
+/// A change made in the inspector reaches every view of the page. With
+/// more views than render threads, the views whose jobs waited kept the
+/// picture of the document before the change (black layers after a colour
+/// palette was chosen, seen with eight layer views on one page): their
+/// jobs carried the new key with the snapshot from the frame's start.
+#[test]
+fn a_palette_change_in_the_inspector_reaches_every_view() {
+    let mut h = harness();
+    h.run_steps(3);
+    assert!(h.state_mut().cmd("page.add", json!({})));
+    assert!(h.state_mut().cmd(
+        "view.place_layers",
+        json!({ "layers": ["F.Cu", "B.Cu", "F.SilkS", "B.SilkS", "F.Mask", "B.Mask"] }),
+    ));
+    h.key_press(egui::Key::Escape);
+    let idle = |h: &mut Harness<'static, App>, what: &str| {
+        for _ in 0..2000 {
+            h.step();
+            if h.state().idle() {
+                h.run_steps(2);
+                if h.state().idle() {
+                    return;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        panic!("not idle: {what}");
+    };
+    idle(&mut h, "views drawn");
+    assert!(h.state().s.selection.items.is_empty());
+    let cur = h.state().s.current_page_index().unwrap();
+    let ids: Vec<String> = h.state().s.doc().pages[cur]
+        .views()
+        .map(|v| v.id.0.clone())
+        .collect();
+    assert_eq!(ids.len(), 6);
+    // The document's palette in the page inspector.
+    h.get_by(|n| {
+        n.role() == egui::accesskit::Role::ComboBox && n.value().as_deref() == Some("Black")
+    })
+    .click();
+    h.run_steps(3);
+    h.get_by_label("kdraft layer colours").click();
+    idle(&mut h, "views drawn again");
+    let rev = h.state().s.revision();
+    for id in &ids {
+        let t = &h.state().textures[&format!("item:{id}")];
+        assert_eq!(t.rev, rev, "the view {id} shows an older document");
+    }
+}

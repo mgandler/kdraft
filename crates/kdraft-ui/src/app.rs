@@ -47,6 +47,8 @@ pub struct Message {
 /// A texture on the GPU with what it was made from.
 pub struct Tex {
     pub key: Key,
+    /// Document revision the picture was made from.
+    pub rev: u64,
     pub bucket: i32,
     pub handle: egui::TextureHandle,
     pub region: BBox,
@@ -1285,6 +1287,7 @@ impl App {
                 slot,
                 Tex {
                     key: r.key,
+                    rev: r.rev,
                     bucket: r.bucket,
                     handle,
                     region: r.region,
@@ -1301,6 +1304,15 @@ impl App {
 
     /// Asks the render worker for a texture if the cached one is stale.
     pub fn want_texture(&mut self, slot: &str, key: Key, what: RasterWhat, bucket: i32) {
+        // The key is of the document as it is now; the snapshot the job
+        // draws from must be too. A change made earlier in this frame (in
+        // the inspector or a menu, which run before the canvas) is not in
+        // the snapshot taken at the frame's start: a job with the new key
+        // and the old snapshot would give the old picture and count as up
+        // to date.
+        if self.inputs.is_some() && self.inputs_for.map(|(r, _)| r) != Some(self.s.revision()) {
+            self.refresh_inputs();
+        }
         let Some(inputs) = self.inputs.clone() else {
             return;
         };
@@ -1317,6 +1329,7 @@ impl App {
             slot,
             RasterJob {
                 inputs,
+                rev: self.inputs_for.map_or(0, |(r, _)| r),
                 what,
                 key,
                 bucket,
