@@ -625,6 +625,62 @@ def scene_section_views():
     return r
 
 
+# Layer views on one page: Insert > Place layer views…
+LV_ADD_PAGE = (239, 56)
+LV_INSERT, LV_MENU = (193, 19), (270, 106)
+LV_PLACE = (496, 573)  # "Place 8 layer views" in the window
+LV_PALETTE, LV_COLOURS = (1092, 536), (1064, 592)  # page inspector: "kdraft layer colours"
+LV_LAST, LV_FREE = (591, 470), (762, 470)  # the eighth view and the empty ninth cell
+
+
+def scene_layer_views():
+    r = Rec("layer-views", START)
+    r.full_palette = True
+    _open(r)
+    r.park(600, 640)
+    r.say("Board layers side by side on one page: add a page, then Insert > Place layer views…")
+    r.hold(1.6)
+    r.click(*LV_ADD_PAGE, sec=0.8)
+    r.settle()
+    r.hold(0.6)
+    r.click(*LV_INSERT, sec=0.7)
+    r.hold(0.6)
+    r.click(*LV_MENU, sec=0.5)
+    r.settle()
+    r.say("All copper layers are preselected; the line above the button says how they will be arranged")
+    r.move(LV_PLACE[0] + 150, LV_PLACE[1] - 26, 0.6)
+    r.hold(2.4)
+    r.click(*LV_PLACE, sec=0.6)
+    r.settle()
+    r.wait(800)
+    r.settle()
+    r.key("Escape")
+    r.settle()
+    r.say("One view per layer, all at one scale, each labelled with its layer")
+    r.move(600, 640, 0.4)
+    r.hold(2.4)
+    r.say("A layer palette gives each layer its colour")
+    r.click(*LV_PALETTE, sec=0.8)
+    r.hold(0.6)
+    r.click(*LV_COLOURS, sec=0.5)
+    r.settle()
+    r.wait(800)
+    r.settle()
+    r.move(600, 640, 0.4)
+    r.hold(2.2)
+    r.say("The views are not linked: move, scale or change one without the others")
+    r.drag(*LV_LAST, *LV_FREE, sec=1.2)
+    r.settle()
+    r.hold(1.0)
+    r.ui("fit_selection")
+    r.settle()
+    r.wait(800)
+    r.settle()
+    r.move(840, 560, 0.4)
+    r.hold(3.0)
+    return r
+
+
 SCENES = {
     "drawing-set": scene_set,
     "annotate": scene_annotate,
@@ -633,6 +689,7 @@ SCENES = {
     "net-groups": scene_net_groups,
     "step-views": scene_step_views,
     "section-views": scene_section_views,
+    "layer-views": scene_layer_views,
     "kicad-3d": scene_kicad_3d,
     "kicad-layers": scene_kicad_layers,
 }

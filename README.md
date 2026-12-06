@@ -41,6 +41,11 @@ or shaded:
 
 ![A STEP file opens as front, top, right and isometric views; the isometric view becomes a dimetric and then a free view that is turned through a full circle and tilted; hidden lines are shown dashed, then the view is shaded](docs/img/step-views.gif)
 
+Board layers side by side on one page, each view on its own (Insert >
+Place layer views…), as an alternative to one page per layer:
+
+![A page is added and Insert > Place layer views is chosen; the window lists the copper layers; eight layer views appear in a grid at one scale; a colour palette gives each layer its colour; one view is dragged to another place and zoomed to, its label reads LAYER B.Cu SCALE 2:1](docs/img/layer-views.gif)
+
 Section views cut the model at a plane to show what other parts hide:
 hatched cut faces, a plane that can be moved through the model, parts
 left uncut:
@@ -132,8 +137,8 @@ by a person; `docs/PLAN.md` holds the architecture and the roadmap.
   job with several possible board steps asks which one to draw.
 - **Placement links.** A view can follow another view's position, scale,
   rotation and colours across pages. "Layer pages" creates one page per
-  copper layer, all at the same place; "Place layer view" in the same
-  window puts the layers side by side on one page instead, not linked.
+  copper layer, all at the same place; Insert > Place layer views… puts
+  the layers side by side on one page instead, not linked.
 - **Checks.** `kdraft check` and the editor report broken anchors, a
   board that changed since the drawing was made, overflowing tables,
   overlaps and designators that could not be placed.
