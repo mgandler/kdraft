@@ -998,3 +998,39 @@ fn deleting_a_page_with_pending_renders_logs_nothing() {
     assert!(!h.state().textures.contains_key("thumb:no-such-page"));
     assert!(!h.state().textures.contains_key("sheet:no-such-page"));
 }
+
+/// Deleting a page that is not the last from its context menu (reported
+/// by the user: the editor crashed). The menu runs inside the loop over
+/// the pages, which went on with one page fewer.
+#[test]
+fn a_page_before_the_last_is_deleted_from_its_menu() {
+    for which in [0usize, 1, 2] {
+        let mut h = many_pages(2);
+        let ids = page_ids(h.state());
+        assert!(ids.len() >= 3 && which < ids.len() - 1);
+        // Bring its row into view.
+        h.state_mut()
+            .cmd("page.select", serde_json::json!({"page": ids[which]}));
+        h.run_steps(4);
+        let p = entry(h.state(), which).center();
+        h.hover_at(p);
+        h.step();
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton {
+                pos: p,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        h.run_steps(3);
+        h.get_by_label("Remove page").click();
+        h.run_steps(4);
+        let mut want = ids.clone();
+        want.remove(which);
+        assert_eq!(page_ids(h.state()), want);
+        // The page that took its place is current and listed.
+        assert_eq!(current(h.state()), which);
+        assert_eq!(h.state().page_entries.len(), want.len());
+    }
+}

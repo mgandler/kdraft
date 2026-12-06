@@ -133,7 +133,12 @@ impl App {
                     edge_scroll(ui, visible);
                 }
                 for i in 0..n {
-                    let page = &self.s.doc().pages[i];
+                    // A page's menu, which runs in this loop, can remove a
+                    // page: the rows after it are drawn in the next frame.
+                    let Some(page) = self.s.doc().pages.get(i) else {
+                        ui.ctx().request_repaint();
+                        break;
+                    };
                     let pid = page.id.clone();
                     let title = page
                         .title
@@ -334,8 +339,9 @@ impl App {
         for a in acts {
             match a {
                 PageAction::Select(i) => {
-                    let id = self.s.doc().pages[i].id.0.clone();
-                    self.cmd("page.select", json!({ "page": id }));
+                    if let Some(id) = self.s.doc().pages.get(i).map(|p| p.id.0.clone()) {
+                        self.cmd("page.select", json!({ "page": id }));
+                    }
                 }
                 PageAction::Move { from, to } => {
                     self.cmd("page.move", json!({ "from": from, "to": to }));
