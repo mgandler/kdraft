@@ -96,7 +96,30 @@ type LiveCache = (
 /// Items drawn as live vectors on the canvas (no cached texture):
 /// dimensions, callouts and free graphics.
 pub fn is_live(it: &Item) -> bool {
-    matches!(it, Item::Dimension(_) | Item::Callout(_) | Item::Graphic(_))
+    match it {
+        // Pictures are rasterised by the workers like views (a large
+        // photo is reduced to the texture limit there).
+        Item::Graphic(g) => !matches!(g.shape, kdraft_doc::GraphicShape::Image { .. }),
+        Item::Dimension(_) | Item::Callout(_) => true,
+        _ => false,
+    }
+}
+
+/// Size and time of every picture file of the document (a change means a
+/// new picture).
+pub fn pictures_key(s: &Session) -> Key {
+    let mut h = blake3::Hasher::new();
+    for page in &s.doc().pages {
+        for it in &page.items {
+            if let Item::Graphic(g) = it {
+                if let kdraft_doc::GraphicShape::Image { path, .. } = &g.shape {
+                    h.update(path.as_bytes());
+                    h.update(format!("{:?}", s.pictures.stamp(path)).as_bytes());
+                }
+            }
+        }
+    }
+    *h.finalize().as_bytes()
 }
 type RankedBoxes = Vec<(Id, BBox, u8)>;
 type DimCache = (
@@ -162,6 +185,17 @@ pub struct App {
     watched_models: Arc<Mutex<Vec<PathBuf>>>,
     /// Their last stable stamps.
     model_watch: std::collections::HashMap<PathBuf, Watch>,
+    /// The document's picture files, polled too (a change wakes the
+    /// editor; the render key holds their stamps).
+    watched_pictures: Arc<Mutex<Vec<PathBuf>>>,
+    /// Picture files to place with the next click (Insert > Image...).
+    pub pending_images: Vec<PathBuf>,
+    /// Their sizes on the sheet, for the outline at the pointer.
+    pub pending_sizes: Vec<(f64, f64)>,
+    /// Edit > Paste was chosen: ask the platform for the clipboard.
+    pub paste_requested: bool,
+    /// The picture whose file "Replace..." changes.
+    pub replace_image: Option<Id>,
     stamps: Option<Receiver<(PathBuf, Option<Stamp>)>>,
     watch: Watch,
     watch_path: Option<PathBuf>,
@@ -383,17 +417,20 @@ impl App {
         let w = waker(ctx);
         let watched = Arc::new(Mutex::new(None::<PathBuf>));
         let watched_models = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
+        let watched_pictures = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
         let stamps = watch_files.then(|| {
             let (tx, rx) = channel();
             let watched = Arc::clone(&watched);
             let models = Arc::clone(&watched_models);
+            let pictures = Arc::clone(&watched_pictures);
             let w = Arc::clone(&w);
             let _ = std::thread::Builder::new()
                 .name("kdraft-watch".into())
                 .spawn(move || loop {
                     std::thread::sleep(Duration::from_millis(watch::POLL_MS));
                     let p = watched.lock().map(|g| g.clone()).unwrap_or(None);
-                    let ms = models.lock().map(|g| g.clone()).unwrap_or_default();
+                    let mut ms = models.lock().map(|g| g.clone()).unwrap_or_default();
+                    ms.extend(pictures.lock().map(|g| g.clone()).unwrap_or_default());
                     for p in p.into_iter().chain(ms) {
                         let st = watch::stamp(&p);
                         if tx.send((p, st)).is_err() {
@@ -460,6 +497,11 @@ impl App {
             watched,
             watched_models,
             model_watch: Default::default(),
+            watched_pictures,
+            pending_images: Vec::new(),
+            pending_sizes: Vec::new(),
+            paste_requested: false,
+            replace_image: None,
             stamps,
             watch: Watch::default(),
             watch_path: None,
@@ -742,6 +784,25 @@ impl App {
 
     /// Insert > Model view: reads the STEP file on a worker (the first
     /// import can take a minute), then adds the model and a view of it.
+    /// Polls the document's picture files from the watch thread.
+    fn watch_pictures(&mut self) {
+        let mut v: Vec<PathBuf> = Vec::new();
+        for page in &self.s.doc().pages {
+            for it in &page.items {
+                if let Item::Graphic(g) = it {
+                    if let kdraft_doc::GraphicShape::Image { path, .. } = &g.shape {
+                        v.push(self.s.pictures.resolve(path));
+                    }
+                }
+            }
+        }
+        v.sort();
+        v.dedup();
+        if let Ok(mut g) = self.watched_pictures.lock() {
+            *g = v;
+        }
+    }
+
     pub fn insert_model_view(&mut self, p: PathBuf) {
         self.busy_open = true;
         self.info(format!("reading {}", p.display()));
@@ -1171,10 +1232,12 @@ impl App {
 
     /// Rebuilds the render inputs when the document, board or plots changed.
     pub fn refresh_inputs(&mut self) {
+        let pictures = pictures_key(&self.s);
         let gen = jobs::inputs_key(
             self.s.board(),
             self.plots_gen,
             self.sheet_gen + 1000 * self.bom_gen,
+            &pictures,
         );
         let want = (self.s.revision(), gen);
         if self.inputs_for == Some(want) && self.inputs.is_some() {
@@ -1183,7 +1246,12 @@ impl App {
         if self.inputs_for.map(|(r, _)| r) != Some(self.s.revision()) {
             self.prune_vanished();
         }
-        if self.s.board().is_none() && self.s.doc().models().is_empty() {
+        if self.inputs_for.map(|(_, g)| g) != Some(gen) {
+            self.watch_pictures();
+        }
+        // A board that failed to load: nothing to draw against. A document
+        // without a board source (models, pictures) draws on an empty one.
+        if self.s.board().is_none() && self.s.doc().has_board() {
             self.inputs = None;
             return;
         }
@@ -1421,7 +1489,7 @@ impl App {
         static EMPTY: std::sync::OnceLock<kdraft_board::Board> = std::sync::OnceLock::new();
         let board = match self.s.board() {
             Some(b) => b,
-            None if !self.s.doc().models().is_empty() => EMPTY.get_or_init(Default::default),
+            None if !self.s.doc().has_board() => EMPTY.get_or_init(Default::default),
             None => return Vec::new(),
         };
         let Some(id) = it.id() else {

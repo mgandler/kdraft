@@ -214,7 +214,18 @@ fn clip_mask(ctx: &Ctx<'_>, clip: &BBox, m: &Affine, parent: Option<&Mask>) -> O
 }
 
 fn draw_image(ctx: &mut Ctx<'_>, i: &crate::dl::ImageItem, m: &Affine, mask: Option<&Mask>) {
-    let Ok(img) = Pixmap::decode_png(&i.png) else {
+    let decoded;
+    let px = match &i.pixels {
+        Some(p) => p.as_ref(),
+        None => {
+            let Ok(p) = crate::picture::decode_raster(i.format, &i.data) else {
+                return;
+            };
+            decoded = p;
+            &decoded
+        }
+    };
+    let Some(img) = tiny_skia::PixmapRef::from_bytes(&px.rgba, px.width, px.height) else {
         return;
     };
     let (w, h) = (i.rect.width(), i.rect.height());
@@ -235,8 +246,7 @@ fn draw_image(ctx: &mut Ctx<'_>, i: &crate::dl::ImageItem, m: &Affine, mask: Opt
         quality: tiny_skia::FilterQuality::Bilinear,
         ..Default::default()
     };
-    ctx.pix
-        .draw_pixmap(0, 0, img.as_ref(), &pp, tf(&to_rect), mask);
+    ctx.pix.draw_pixmap(0, 0, img, &pp, tf(&to_rect), mask);
 }
 
 fn draw_items(ctx: &mut Ctx<'_>, items: &[Item], m: &Affine, mask: Option<&Mask>) {

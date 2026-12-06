@@ -138,6 +138,7 @@ Missing input is asked for or defaulted, not refused:
 | Polyline (P) | click the points; double-click or Enter finishes |
 | Circle (C) | the centre, then a point on the circle |
 | Section view | on a model view: the cutting line's start, its end (snaps to horizontal or vertical within 3 degrees; Shift: always), then move the pointer to the side to look at and click to place |
+| Image (Insert > Image…) | choose the file, then click where its centre goes (an outline of its size follows the pointer) |
 
 ## Editing shapes, text and dimensions
 
@@ -331,6 +332,50 @@ it has taken from 3 s on; the wheel alone when the text does not fit. It
 goes when the picture is there. Moving an item needs no new picture, and
 an item that gets pictures in quick succession while it is changed shows
 no mark.
+
+## Pictures
+
+Insert > Image… (also in the command palette) asks for a
+PNG, JPEG, GIF, WebP or SVG file; an outline of its size follows the
+pointer and a click puts its centre there. Picture files dropped on the
+canvas from the file manager are placed at the drop point, several side
+by side; other files dropped (documents, boards, ODB++ jobs, STEP
+models) are opened as before. Each placement is one undo step and the
+pictures are selected afterwards.
+
+Edit > Paste (Ctrl+V) with a bitmap on the clipboard (a screenshot, a
+picture copied in an image editor or a browser) writes it as a PNG into
+the folder `<document name>_images` next to the document, named after a
+hash of its pixels (pasting the same picture twice makes one file), and
+places it at the pointer when the pointer is over the canvas, else in
+the middle of the visible canvas. A document that has never been saved
+says "save the document first" and pastes nothing. Text on the clipboard
+that names picture files (one absolute path or `file://` URI per line)
+places those files like a drop. While a text field has the keyboard,
+Ctrl+V pastes text into the field as before. Files copied in Explorer,
+Finder or a file manager are not seen by the clipboard access egui uses
+(it reads text and bitmaps only); some Linux file managers also put the
+paths on the clipboard as text, which works.
+
+Pictures are linked, not embedded: the document stores the file's path
+relative to its own folder (absolute when that is not possible, for
+example on another drive). Save as to another folder rewrites the links
+so they still point at the same files; the files themselves, pasted ones
+included, are not copied. A missing or unreadable file draws as a red
+frame with a cross and the file name, the export lists a warning and
+Issues shows it. A changed file is read again (the editor polls the
+files once a second).
+
+Selected picture: the four corner handles resize it; the opposite
+corner stays. With the aspect ratio locked (the default) the size keeps
+the picture's proportions and Shift frees it for that drag; unlocked,
+Shift keeps it. Drag the picture to move it; snapping, alignment,
+z-order and placement links work as for other items. Inspector section
+Image: the file name (full path on hover), Replace… (another file; the
+width stays), Original size, width and height with the lock button, and
+a line saying what the file is ("JPEG, 4000 x 3000 px, 300 dpi" or "SVG
+(vector)"). The items list calls it "Image <file name>". Formats and
+limits: `docs/PICTURES.md`.
 
 ## Callouts
 
@@ -526,6 +571,7 @@ Generated from the catalogue (`kdraft-gui --shortcuts-md`):
 | Edit | Rename | F2 |
 | Edit | Show / hide | Ctrl+Shift+H |
 | Edit | Lock / unlock | Ctrl+Shift+L |
+| Edit | Paste | Ctrl+V |
 | Edit | Copy style | Ctrl+Alt+C |
 | Edit | Paste style | Ctrl+Alt+V |
 | Edit | Duplicate with next number | Ctrl+Alt+D |
@@ -699,7 +745,11 @@ slow frames;
    been fetched in the background (status bar: jobs). Verified on Windows
    with kicad-cli 10.0.8: "BOM from the schematic: 62 lines", inspector
    "BOM: from the schematic".
-10. Note anything that looks wrong: clipped text, wrong fonts (glyphs
+10. Pictures: Insert > Image… a photo and an SVG logo; drop a PNG from
+    Explorer; take a screenshot (Win+Shift+S) and press Ctrl+V on the
+    canvas in a saved document; check the `_images` folder; drag a
+    corner with and without Shift; export PDF and look at the photo.
+11. Note anything that looks wrong: clipped text, wrong fonts (glyphs
     missing from IBM Plex Sans show as boxes), sluggish frames, controls
     that do nothing, contrast problems in either theme.
 
@@ -712,6 +762,9 @@ slow frames;
 - Live annotation text uses egui's glyph atlas; above 600 px font size it
   is not drawn (extreme zoom into one label).
 - No multi-page selection; no undo for page selection; free graphics
-  cannot be resized on the canvas (inspector only).
+  other than pictures cannot be resized on the canvas (inspector only).
+- Clipboard paste of pictures has not been tried with a real clipboard
+  on any platform (the tests feed egui's paste events); copying kdraft
+  items to the clipboard does not exist.
 - File watching polls the board file once a second; project file and
   drawing sheets are not watched.

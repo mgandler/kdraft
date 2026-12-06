@@ -18,6 +18,7 @@ pub mod netcopper;
 pub mod notes;
 pub mod page;
 pub mod pdf;
+pub mod picture;
 pub mod raster;
 pub mod render3d;
 pub mod sheet;

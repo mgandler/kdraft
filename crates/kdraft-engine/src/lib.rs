@@ -8,6 +8,7 @@ pub mod check;
 mod commands;
 pub mod commands_callout;
 mod commands_geom;
+pub mod commands_image;
 mod commands_link;
 pub mod commands_model;
 mod commands_net;
@@ -39,6 +40,8 @@ mod tests_black;
 mod tests_callout;
 #[cfg(test)]
 mod tests_geom;
+#[cfg(test)]
+mod tests_images;
 #[cfg(test)]
 mod tests_link_colours;
 #[cfg(test)]

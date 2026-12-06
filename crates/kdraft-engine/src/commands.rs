@@ -64,6 +64,7 @@ pub(crate) fn register(r: &mut Registry) {
     crate::commands_link::register(r);
     crate::commands_net::register(r);
     crate::commands_model::register(r);
+    crate::commands_image::register(r);
     register_dimensions(r);
     register_notes(r);
     r.add(

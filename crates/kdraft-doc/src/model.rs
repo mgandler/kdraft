@@ -928,11 +928,18 @@ pub enum GraphicShape {
         /// Wrap width, mm (`None`: break at newlines only).
         wrap: Option<f64>,
     },
+    /// A linked picture file (PNG, JPEG, GIF, WebP or SVG): `at` is the
+    /// top-left corner, `width` x `height` the size on the sheet (mm),
+    /// `path` relative to the document's folder with `/` separators (or
+    /// absolute). The file is not embedded.
     Image {
         at: Point,
         path: String,
         width: f64,
         height: f64,
+        /// Resizing keeps the picture's aspect ratio (written as
+        /// `(aspect free)` when off; older files read as kept).
+        keep_aspect: bool,
     },
 }
 

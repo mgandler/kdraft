@@ -16,6 +16,10 @@ pub enum DialogKind {
     OpenOdbFolder,
     /// Insert > Model view: a STEP file.
     ModelFile,
+    /// Insert > Image: a picture file.
+    ImageFile,
+    /// Inspector > Image > Replace: another picture file.
+    ImageReplace,
     SaveAs,
     ExportPdf,
     ExportPng,
@@ -42,6 +46,8 @@ impl DialogKind {
             DialogKind::OpenBoard => "New drawing set from a board",
             DialogKind::OpenOdbFolder => "Open ODB++ job folder",
             DialogKind::ModelFile => "Insert a view of a STEP model",
+            DialogKind::ImageFile => "Insert image",
+            DialogKind::ImageReplace => "Replace the picture file",
             DialogKind::SaveAs => "Save document as",
             DialogKind::ExportPdf => "Export PDF",
             DialogKind::ExportPng => "Export PNG",
@@ -96,6 +102,15 @@ impl DialogKind {
             }
             DialogKind::KicadCli | DialogKind::OpenOdbFolder => &[],
             DialogKind::ModelFile => &[("STEP models", &["step", "stp"])],
+            DialogKind::ImageFile | DialogKind::ImageReplace => &[
+                (
+                    "Pictures (PNG, JPEG, GIF, WebP, SVG)",
+                    &kdraft_render::picture::EXTENSIONS,
+                ),
+                ("PNG", &["png"]),
+                ("JPEG", &["jpg", "jpeg"]),
+                ("SVG", &["svg", "svgz"]),
+            ],
             DialogKind::KicadTheme | DialogKind::PaletteImport | DialogKind::PaletteExport => {
                 &[("JSON", &["json"])]
             }

@@ -78,6 +78,7 @@ footprints) with KiCad 10.0.8 on Windows; expect rough edges.
 | Builds and passes its tests, editor window not tried | Linux |
 | Not tried | macOS; KiCad 9.0.x (`kicad-cli`); board files written by KiCad 9 are parsed and tested |
 | STEP models | Read and drawn here (CLI, exports, headless editor) from six public models and two of kdraft's own; not yet opened by a person |
+| Pictures | PNG, JPEG, GIF, WebP and SVG placed, dropped and pasted in the headless editor and exported here (tests, PNG/PDF/SVG exports looked at); clipboard paste never tried with a real clipboard; not yet used by a person |
 | STEP section views | Full sections drawn and checked here (tests on kdraft's own fixtures, CLI exports, headless editor, timings on public models); not yet used by a person |
 | ODB++ jobs | Read and drawn here from two public samples (Valor/PADS, Xpedition rigid-flex) and one KiCad export, compared with the KiCad board; not yet opened by a person in the editor |
 | Units | millimetres only |
@@ -108,6 +109,13 @@ by a person; `docs/PLAN.md` holds the architecture and the roadmap.
   numbered notes; callouts (free numbers, note, BOM item, designator);
   lines, polylines, rectangles and multi-line text; colours and line
   styles for all of them.
+- **Pictures.** PNG, JPEG, GIF and WebP pictures and SVG drawings on any
+  page (a logo, a photo of the assembly, a screenshot): Insert > Image…,
+  dropped from the file manager, or pasted from the clipboard (saved as
+  a PNG next to the document). Linked, not embedded; a JPEG goes into
+  the PDF as it is, SVG stays vector in PDF and SVG output (gradients,
+  clip paths and the like as 300 dpi pictures, with a warning). See
+  `docs/PICTURES.md`.
 - **Layer colours.** Per view or per document: black, greyscale, KiCad's
   built-in themes (also adapted for white paper) or a colour theme
   imported from KiCad.
@@ -373,6 +381,9 @@ Linked as Cargo dependencies, not copied. The direct ones:
 | [krilla](https://github.com/LaurenzV/krilla) 0.8 | Writing PDF | MIT OR Apache-2.0 |
 | [tiny-skia](https://github.com/linebender/tiny-skia) 0.12 | PNG output and the editor's page pictures | BSD-3-Clause |
 | [ttf-parser](https://github.com/harfbuzz/ttf-parser) 0.25 | Font metrics and outlines | MIT OR Apache-2.0 |
+| [usvg, resvg](https://github.com/linebender/resvg) 0.50, with fontdb | Reading SVG pictures (text as outlines with the system's fonts); rasterising the SVG parts that cannot stay vectors | Apache-2.0 OR MIT (fontdb: MIT) |
+| [png](https://github.com/image-rs/image-png) 0.18, [zune-jpeg](https://github.com/etemesi254/zune-image) 0.5, [gif](https://github.com/image-rs/image-gif) 0.14, [image-webp](https://github.com/image-rs/image-webp) 0.2 | Decoding pictures for the screen and PNG output (also used by krilla) | MIT OR Apache-2.0 (zune-jpeg also Zlib) |
+| [arboard](https://github.com/1Password/arboard) 3 and smithay-clipboard (through eframe's clipboard feature) | Clipboard: pasting pictures and text | MIT OR Apache-2.0 (smithay-clipboard: MIT) |
 | [roxmltree](https://github.com/RazrFalcon/roxmltree) 0.21 | Reading KiCad's SVG plots | MIT OR Apache-2.0 |
 | [rfd](https://github.com/PolyMeilex/rfd) 0.18 | Native file dialogs | MIT |
 | [clap](https://github.com/clap-rs/clap) 4 | Command-line parsing | MIT OR Apache-2.0 |

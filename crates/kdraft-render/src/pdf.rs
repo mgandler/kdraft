@@ -159,8 +159,17 @@ fn draw_text(s: &mut Surface<'_>, t: &TextRun, fonts: &Fonts, ctx: &Ctx) {
 }
 
 fn draw_image(s: &mut Surface<'_>, i: &crate::dl::ImageItem) {
-    let data: krilla::Data = i.png.as_ref().clone().into();
-    let Ok(img) = krilla::image::Image::from_png(data, true) else {
+    // The file's bytes go in as they are: a JPEG stays a JPEG (DCT) in
+    // the PDF, PNG, GIF and WebP are re-encoded losslessly by krilla.
+    let data: krilla::Data = i.data.as_ref().clone().into();
+    use crate::dl::RasterFormat as F;
+    let img = match i.format {
+        F::Png => krilla::image::Image::from_png(data, true),
+        F::Jpeg => krilla::image::Image::from_jpeg(data, true),
+        F::Gif => krilla::image::Image::from_gif(data, true),
+        F::Webp => krilla::image::Image::from_webp(data, true),
+    };
+    let Ok(img) = img else {
         return;
     };
     let (w, h) = (i.rect.width() as f32, i.rect.height() as f32);

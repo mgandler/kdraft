@@ -32,6 +32,7 @@ impl App {
         self.poll(&ctx);
         self.refresh_inputs();
         self.dropped_files(&ctx);
+        self.paste_events(&ctx);
         self.keyboard(&ctx);
         self.title(&ctx);
         self.track_window(&ctx);
@@ -146,6 +147,11 @@ impl App {
                 .filter(|p| !p.as_os_str().is_empty())
                 .collect()
         });
+        // Pictures dropped on an open document are placed; anything else
+        // (a document, board, job or model) is opened.
+        if self.drop_pictures(ctx, &dropped) {
+            return;
+        }
         if let Some(p) = dropped.into_iter().next() {
             self.run(UiAction::OpenPath(p));
         }

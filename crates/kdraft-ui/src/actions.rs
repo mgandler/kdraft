@@ -20,6 +20,10 @@ pub enum AppAct {
     OpenOdbFolder,
     /// Insert > Model view...: a STEP file, then a view of it.
     InsertModelView,
+    /// Insert > Image...: a picture file, then a click to place it.
+    InsertImage,
+    /// Edit > Paste: a picture on the clipboard (or picture file paths).
+    Paste,
     Save,
     SaveAs,
     ExportPdf,
@@ -528,6 +532,24 @@ const APP: &[AppDef] = {
             None,
         ),
         (
+            A::InsertImage,
+            "app.insert_image",
+            "Image…",
+            "A picture file (PNG, JPEG, GIF, WebP, SVG), linked: choose the file, then click to place it",
+            Insert,
+            Some(Icon::Image),
+            None,
+        ),
+        (
+            A::Paste,
+            "app.paste",
+            "Paste",
+            "A picture from the clipboard (a screenshot, a copied picture), written as a PNG next to the document, or picture files whose paths were copied",
+            Edit,
+            None,
+            Some("Ctrl+V"),
+        ),
+        (
             A::InsertModelView,
             "app.insert_model_view",
             "Model view…",
@@ -830,6 +852,7 @@ impl Catalogue {
                 "app.undo",
                 "app.redo",
                 "-",
+                "app.paste",
                 "item.duplicate",
                 "callout.duplicate_next",
                 "item.remove",
@@ -867,6 +890,7 @@ impl Catalogue {
                 "app.place_layer_views",
                 "app.insert_model_view",
                 "tool.section",
+                "app.insert_image",
                 "-",
                 "tool.table_drill",
                 "tool.table_stackup",

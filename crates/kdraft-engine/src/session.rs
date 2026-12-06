@@ -100,6 +100,9 @@ pub struct Session {
     pub defaults: kdraft_source::settings::DocDefaults,
     /// The document's STEP models, read (not part of the document).
     pub models: Arc<crate::models::ModelSet>,
+    /// Placed picture files, read on use (not part of the document); their
+    /// folder follows the document's.
+    pub pictures: Arc<kdraft_render::picture::Pictures>,
 }
 
 impl std::fmt::Debug for Session {
@@ -178,7 +181,6 @@ impl Session {
             next_rev: 1,
             saved_rev: 0,
             selection: Selection::default(),
-            doc_path,
             board: BoardState::default(),
             project: None,
             sheets: Vec::new(),
@@ -192,6 +194,10 @@ impl Session {
             kicad_available: false,
             defaults: Default::default(),
             models: Arc::new(Default::default()),
+            pictures: Arc::new(kdraft_render::picture::Pictures::new(Some(dir_of(
+                doc_path.as_deref(),
+            )))),
+            doc_path,
         }
     }
 
@@ -386,6 +392,7 @@ impl Session {
             kicad_available: self.kicad_available,
             defaults: self.defaults.clone(),
             models: Arc::clone(&self.models),
+            pictures: Arc::clone(&self.pictures),
         }
     }
 
@@ -645,6 +652,8 @@ impl Session {
 
     pub fn set_doc_path(&mut self, p: Option<PathBuf>) {
         self.doc_path = p;
+        self.pictures
+            .set_dir(Some(dir_of(self.doc_path.as_deref())));
     }
 
     pub fn board_state(&self) -> &BoardState {
@@ -825,6 +834,14 @@ impl Session {
                 .clone()
                 .ok_or_else(|| EngineError::invalid("document has no file name; give a path"))?,
         };
+        // Picture links follow the document to another folder.
+        if Some(&target) != self.doc_path.as_ref() {
+            let old_dir = dir_of(self.doc_path.as_deref());
+            let mut d = (*self.doc).clone();
+            if crate::commands_image::relink(&mut d, &old_dir, &target) {
+                *self.doc_mut() = d;
+            }
+        }
         if let (Some(bp), true) = (
             self.board.path.clone(),
             Some(&target) != self.doc_path.as_ref(),
@@ -854,6 +871,8 @@ impl Session {
     /// Marks revision `rev` as saved to `path`.
     pub fn mark_saved(&mut self, path: PathBuf, rev: u64) {
         self.doc_path = Some(path);
+        self.pictures
+            .set_dir(Some(dir_of(self.doc_path.as_deref())));
         self.saved_rev = rev;
     }
 

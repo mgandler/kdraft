@@ -85,7 +85,9 @@ pub fn default_name(it: &Item) -> String {
             GraphicShape::Arc { .. } => "Arc".into(),
             GraphicShape::Polygon { .. } => "Polygon".into(),
             GraphicShape::Polyline { .. } => "Polyline".into(),
-            GraphicShape::Image { .. } => "Image".into(),
+            GraphicShape::Image { .. } => {
+                crate::ui_image::item_name(g).unwrap_or_else(|| "Image".into())
+            }
         },
         Item::Unknown(_) => "Unknown item".into(),
     }
@@ -124,6 +126,7 @@ pub fn icon_for(it: &Item) -> Icon {
             GraphicShape::Line { .. } => Icon::Line,
             GraphicShape::Rect { .. } => Icon::Rect,
             GraphicShape::Polyline { .. } => Icon::Polyline,
+            GraphicShape::Image { .. } => Icon::Image,
             GraphicShape::Circle { .. } => Icon::Circle,
             _ => Icon::Graphic,
         },

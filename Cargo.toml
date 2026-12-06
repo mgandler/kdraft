@@ -50,6 +50,15 @@ roxmltree = "0.21"
 krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
 ttf-parser = "0.25"
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }
+# Placed pictures: SVG parsing (with text as paths), rasterising what the
+# display list cannot draw as vectors, raster decoders (already in the tree
+# through krilla's raster-images; used directly for the raster back end).
+usvg = { version = "0.50", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "svgz"] }
+resvg = { version = "0.50", default-features = false, features = ["text", "raster-images"] }
+png = "0.18"
+zune-jpeg = "0.5"
+gif = "0.14"
+image-webp = "0.2"
 
 [profile.dev.package."*"]
 opt-level = 2

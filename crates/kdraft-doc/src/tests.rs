@@ -228,6 +228,14 @@ fn all_graphic_shapes_round_trip() {
             path: "logo.png".into(),
             width: 10.0,
             height: 5.0,
+            keep_aspect: true,
+        },
+        GraphicShape::Image {
+            at: Point::new(3.0, 4.0),
+            path: "../art/photo one.jpg".into(),
+            width: 30.0,
+            height: 20.0,
+            keep_aspect: false,
         },
     ];
     let mut d = Document::new("b.kicad_pcb");
@@ -243,6 +251,42 @@ fn all_graphic_shapes_round_trip() {
     d.pages.push(p);
     let back = Document::parse(&d.to_text().unwrap()).unwrap();
     assert_eq!(back, d);
+}
+
+#[test]
+fn image_old_form_reads_and_writes_unchanged() {
+    // The form written before aspect locking existed: still read (aspect
+    // kept) and written back the same way.
+    let text = "(kdraft (version 1) (source (board \"b.kicad_pcb\")) (page (id \"p\") (title \"p\") (size A4 297 210) (graphic (id \"g\") (image \"art/logo.png\" (at 1 2) (size 10 5)))))";
+    let d = Document::parse(text).unwrap();
+    let Item::Graphic(g) = &d.pages[0].items[0] else {
+        panic!()
+    };
+    assert_eq!(
+        g.shape,
+        GraphicShape::Image {
+            at: Point::new(1.0, 2.0),
+            path: "art/logo.png".into(),
+            width: 10.0,
+            height: 5.0,
+            keep_aspect: true,
+        }
+    );
+    let out = d.to_text().unwrap();
+    assert!(
+        out.contains("(image \"art/logo.png\"\n") || out.contains("(image \"art/logo.png\" "),
+        "{out}"
+    );
+    assert!(!out.contains("aspect"), "{out}");
+    let mut d2 = d.clone();
+    if let Item::Graphic(g) = &mut d2.pages[0].items[0] {
+        if let GraphicShape::Image { keep_aspect, .. } = &mut g.shape {
+            *keep_aspect = false;
+        }
+    }
+    let t2 = d2.to_text().unwrap();
+    assert!(t2.contains("(aspect free)"), "{t2}");
+    assert_eq!(Document::parse(&t2).unwrap(), d2);
 }
 
 #[test]

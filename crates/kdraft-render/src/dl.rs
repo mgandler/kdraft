@@ -344,32 +344,109 @@ pub struct Group {
     pub items: Vec<Item>,
 }
 
-/// A raster picture (a 3D render) placed in a sheet rectangle.
-#[derive(Debug, Clone, PartialEq)]
+/// Encoding of the bytes of an [`ImageItem`]; PDF and SVG embed them as
+/// they are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RasterFormat {
+    Png,
+    Jpeg,
+    Gif,
+    Webp,
+}
+
+impl RasterFormat {
+    /// The format from the first bytes of a file.
+    pub fn sniff(b: &[u8]) -> Option<RasterFormat> {
+        if b.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+            Some(RasterFormat::Png)
+        } else if b.starts_with(&[0xFF, 0xD8, 0xFF]) {
+            Some(RasterFormat::Jpeg)
+        } else if b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a") {
+            Some(RasterFormat::Gif)
+        } else if b.len() >= 12 && &b[0..4] == b"RIFF" && &b[8..12] == b"WEBP" {
+            Some(RasterFormat::Webp)
+        } else {
+            None
+        }
+    }
+
+    pub fn mime(self) -> &'static str {
+        match self {
+            RasterFormat::Png => "image/png",
+            RasterFormat::Jpeg => "image/jpeg",
+            RasterFormat::Gif => "image/gif",
+            RasterFormat::Webp => "image/webp",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            RasterFormat::Png => "PNG",
+            RasterFormat::Jpeg => "JPEG",
+            RasterFormat::Gif => "GIF",
+            RasterFormat::Webp => "WebP",
+        }
+    }
+}
+
+/// Decoded pixels: premultiplied RGBA, row by row (possibly reduced from
+/// the file's size; the raster back end draws these).
+#[derive(Clone)]
+pub struct Pixels {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl std::fmt::Debug for Pixels {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Pixels({} x {})", self.width, self.height)
+    }
+}
+
+/// A raster picture (a 3D render, a shaded model, a placed picture file)
+/// in a sheet rectangle.
+#[derive(Debug, Clone)]
 pub struct ImageItem {
     /// Where it is drawn (stretched to fill), sheet mm.
     pub rect: BBox,
-    /// The encoded PNG (PDF and SVG embed it as is).
-    pub png: std::sync::Arc<Vec<u8>>,
-    /// Pixel size of the PNG.
+    /// The encoded file (PDF and SVG embed it as is).
+    pub data: std::sync::Arc<Vec<u8>>,
+    pub format: RasterFormat,
+    /// Pixel size of the encoded picture.
     pub width: u32,
     pub height: u32,
+    /// Decoded pixels, when already at hand (else the raster back end
+    /// decodes `data`).
+    pub pixels: Option<std::sync::Arc<Pixels>>,
+}
+
+impl PartialEq for ImageItem {
+    fn eq(&self, o: &ImageItem) -> bool {
+        self.rect == o.rect
+            && self.format == o.format
+            && self.width == o.width
+            && self.height == o.height
+            && (std::sync::Arc::ptr_eq(&self.data, &o.data) || self.data == o.data)
+    }
 }
 
 impl ImageItem {
     /// Reads the pixel size from a PNG header; `None` if not a PNG.
     pub fn from_png(png: std::sync::Arc<Vec<u8>>, rect: BBox) -> Option<ImageItem> {
         let b = png.get(0..24)?;
-        if b[0..8] != [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A] || &b[12..16] != b"IHDR" {
+        if RasterFormat::sniff(b) != Some(RasterFormat::Png) || &b[12..16] != b"IHDR" {
             return None;
         }
         let w = u32::from_be_bytes([b[16], b[17], b[18], b[19]]);
         let h = u32::from_be_bytes([b[20], b[21], b[22], b[23]]);
         (w > 0 && h > 0).then_some(ImageItem {
             rect,
-            png,
+            data: png,
+            format: RasterFormat::Png,
             width: w,
             height: h,
+            pixels: None,
         })
     }
 }

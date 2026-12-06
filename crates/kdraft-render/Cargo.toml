@@ -17,6 +17,13 @@ thiserror.workspace = true
 krilla.workspace = true
 ttf-parser.workspace = true
 tiny-skia.workspace = true
+usvg.workspace = true
+resvg.workspace = true
+png.workspace = true
+zune-jpeg.workspace = true
+gif.workspace = true
+image-webp.workspace = true
+roxmltree.workspace = true
 
 [dev-dependencies]
 kdraft-odb.workspace = true

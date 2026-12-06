@@ -81,6 +81,7 @@ impl App {
                     | A::ToggleTheme => true,
                     // Without a selection the pick asks for the item first.
                     A::InsertModelView => has_doc,
+                    A::InsertImage | A::Paste => has_doc && self.s.current_page().is_some(),
                     A::LinkPick => has_doc,
                     A::LayerPages | A::PlaceLayerViews => self.s.board().is_some(),
                     A::RenumberCallouts => self
@@ -159,6 +160,8 @@ impl App {
             A::OpenBoard => self.ask(DialogKind::OpenBoard),
             A::OpenOdbFolder => self.ask(DialogKind::OpenOdbFolder),
             A::InsertModelView => self.ask(DialogKind::ModelFile),
+            A::InsertImage => self.ask(DialogKind::ImageFile),
+            A::Paste => self.request_paste(),
             A::Save => self.run(UiAction::Save),
             A::SaveAs => self.ask(DialogKind::SaveAs),
             A::ExportPdf => self.ask(DialogKind::ExportPdf),
@@ -309,6 +312,8 @@ impl App {
             | DialogKind::OpenBoard
             | DialogKind::OpenOdbFolder
             | DialogKind::ModelFile
+            | DialogKind::ImageFile
+            | DialogKind::ImageReplace
             | DialogKind::ChooseSheet => doc
                 .clone()
                 .or_else(|| self.settings.recent.first().cloned()),
@@ -328,6 +333,8 @@ impl App {
                 | DialogKind::OpenBoard
                 | DialogKind::OpenOdbFolder
                 | DialogKind::ModelFile
+                | DialogKind::ImageFile
+                | DialogKind::ImageReplace
                 | DialogKind::ChooseSheet
                 | DialogKind::KicadCli
                 | DialogKind::KicadTheme
@@ -347,6 +354,15 @@ impl App {
                 self.run(UiAction::OpenPath(p))
             }
             DialogKind::ModelFile => self.insert_model_view(p),
+            DialogKind::ImageFile => self.start_image_placement(vec![p]),
+            DialogKind::ImageReplace => {
+                if let Some(id) = self.replace_image.take() {
+                    self.cmd(
+                        "item.set_image",
+                        json!({ "ids": [id.0], "path": p.to_string_lossy() }),
+                    );
+                }
+            }
             DialogKind::SaveAs => {
                 let p = if p.extension().is_none() {
                     p.with_extension("kdraft")
@@ -523,6 +539,11 @@ impl App {
                 self.cmd("item.add_table", json!({ "kind": kind.kind(), "at": pt(at) }))
             }
             Placement::Notes { at } => self.cmd("item.add_notes", json!({ "at": pt(at) })),
+            Placement::Image { at } => {
+                let paths = std::mem::take(&mut self.pending_images);
+                self.pending_sizes.clear();
+                self.place_images(&paths, at)
+            }
             Placement::Text { at } => {
                 let ok = self.cmd("item.add_text", json!({ "text": "", "at": pt(at) }));
                 if let Some(id) = self.s.selection.items.first().cloned() {

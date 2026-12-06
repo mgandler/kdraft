@@ -759,6 +759,7 @@ impl App {
         }
         let Some(q) = ptr else { return };
         let stroke = Stroke::new(1.0, t.measure);
+        self.image_preview(painter, q, sp);
         match (&self.tool.kind, &self.tool.stage) {
             (ToolKind::Line, crate::tools::Stage::One(_, s)) => {
                 painter.line_segment([sp(*s), sp(q)], stroke);

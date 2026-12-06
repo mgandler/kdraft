@@ -137,8 +137,8 @@ pub fn page_key(doc: &Document, index: usize, inputs_gen: &Key) -> Key {
 }
 
 /// Key of the render inputs besides the document: board, plots, sheets.
-pub fn inputs_key(board: Option<&Board>, plots_gen: u64, sheet_gen: u64) -> Key {
-    hash_debug(&[&board.map(|b| b.hash.0), &plots_gen, &sheet_gen])
+pub fn inputs_key(board: Option<&Board>, plots_gen: u64, sheet_gen: u64, pictures: &Key) -> Key {
+    hash_debug(&[&board.map(|b| b.hash.0), &plots_gen, &sheet_gen, pictures])
 }
 
 #[derive(Debug, Clone)]

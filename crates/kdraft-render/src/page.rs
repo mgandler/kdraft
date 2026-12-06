@@ -63,6 +63,8 @@ pub struct SheetContext {
     pub net_classes: std::sync::Arc<kdraft_doc::netgroup::NetClasses>,
     /// Draws model views (STEP models); `None`: no models loaded.
     pub models: Option<std::sync::Arc<dyn ModelDrawer>>,
+    /// Placed picture files, relative to the document's folder.
+    pub pictures: std::sync::Arc<crate::picture::Pictures>,
 }
 
 /// Draws views of kind `model` (the engine's STEP models).
@@ -268,8 +270,29 @@ pub fn render_item(
                 items.extend(v);
             }
             DocItem::Graphic(g) => {
-                if let GraphicShape::Image { .. } = g.shape {
-                    warnings.push(format!("graphic {} (image) is not rendered", g.id));
+                if let GraphicShape::Image {
+                    at,
+                    path,
+                    width,
+                    height,
+                    ..
+                } = &g.shape
+                {
+                    let rect = BBox {
+                        min: *at,
+                        max: Point::new(at.x + width, at.y + height),
+                    };
+                    match ctx.pictures.get(path) {
+                        Ok(p) => {
+                            items.extend(p.draw(rect));
+                            warnings.extend(p.notes.iter().map(|n| format!("image {path}: {n}")));
+                        }
+                        Err(e) => {
+                            let name = path.rsplit('/').next().unwrap_or(path);
+                            items.extend(crate::picture::placeholder(rect, name));
+                            warnings.push(format!("image {path}: {e}"));
+                        }
+                    }
                 } else {
                     let vars = crate::notes::note_vars(board, ctx);
                     items.extend(crate::graphic::render(g, &eff, Some(&vars), fonts));

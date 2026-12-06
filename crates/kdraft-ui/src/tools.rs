@@ -105,6 +105,9 @@ pub enum ToolKind {
     /// Section view: two clicks draw the cutting line across a model
     /// view, a third places the section on one side of it.
     Section,
+    /// Places the picture files chosen in Insert > Image... (centred at
+    /// the click).
+    Image,
 }
 
 impl ToolKind {
@@ -206,6 +209,10 @@ pub enum Placement {
     Section {
         a: Point,
         b: Point,
+        at: Point,
+    },
+    /// The pending picture files, centred at `at` (several side by side).
+    Image {
         at: Point,
     },
 }
@@ -375,6 +382,7 @@ impl Tool {
             K::View(kind) => self.done(Placement::View { kind, at: p }),
             K::Table(kind) => self.done(Placement::Table { kind, at: p }),
             K::Notes => self.done(Placement::Notes { at: p }),
+            K::Image => self.done(Placement::Image { at: p }),
             K::Text => self.done(Placement::Text { at: p }),
             K::Polyline => {
                 if self.poly.last().is_some_and(|q| q.dist(p) < 1e-6) {
@@ -553,6 +561,7 @@ impl Tool {
         use ToolKind as K;
         match (&self.kind, &self.stage) {
             (K::View(_) | K::Table(_) | K::Notes | K::Text, _) => "click to place",
+            (K::Image, _) => "click to place the picture (its centre)",
             (K::Line | K::Rect, Stage::Start) => "click the first corner",
             (K::Line | K::Rect, _) => "click the second corner",
             (K::Polyline, Stage::Start) => "click the first point",

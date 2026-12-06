@@ -23,6 +23,19 @@ pub const NO_3D_ODB: &str =
 pub const PLOT_ODB_SHORT: &str = "From the job's features";
 pub const PLOT_ODB: &str = "Drawn from the job's features (plotting needs a KiCad board)";
 pub const SECTION_NO_VIEW: &str = "Start the cutting line on a model view";
+
+// Pictures
+pub const IMAGE_PLACE: &str = "Click on the page to place the picture (its centre)";
+pub const IMAGE_SECTION: &str = "Image";
+pub const IMAGE_REPLACE: &str = "Replace…";
+pub const IMAGE_ORIGINAL: &str = "Original size";
+pub const IMAGE_ASPECT_LOCKED: &str =
+    "Aspect ratio locked (Shift while dragging a corner frees it)";
+pub const IMAGE_ASPECT_FREE: &str = "Aspect ratio free (Shift while dragging a corner keeps it)";
+pub const IMAGE_UNREADABLE: &str = "Not readable";
+pub const PASTE_NOTHING: &str =
+    "Nothing to paste: the clipboard holds no picture and no picture file paths";
+pub const PASTE_FAILED: &str = "Paste";
 pub const STEP_TITLE: &str = "Choose the board step";
 pub const STEP_TEXT: &str = "This ODB++ job has several steps that could be the board. \
 Choose the one to draw; the document remembers it.";

@@ -31,6 +31,7 @@ mod ui;
 pub mod ui_callout;
 mod ui_canvas;
 mod ui_handles;
+pub mod ui_image;
 mod ui_inspector;
 mod ui_left;
 mod ui_link;

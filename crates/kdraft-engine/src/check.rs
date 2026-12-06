@@ -395,8 +395,34 @@ fn section_findings(s: &Session) -> Vec<Finding> {
     out
 }
 
+/// Pictures whose file is missing or cannot be read.
+fn image_findings(s: &Session) -> Vec<Finding> {
+    let mut out = Vec::new();
+    for (pi, page) in s.doc().pages.iter().enumerate() {
+        for it in &page.items {
+            let kdraft_doc::Item::Graphic(g) = it else {
+                continue;
+            };
+            let kdraft_doc::GraphicShape::Image { path, .. } = &g.shape else {
+                continue;
+            };
+            if let Err(e) = s.pictures.get(path) {
+                out.push(Finding {
+                    severity: Severity::Error,
+                    code: "image-file",
+                    page: pi + 1,
+                    item: Some(g.id.0.clone()),
+                    message: format!("image {path}: {e}"),
+                });
+            }
+        }
+    }
+    out
+}
+
 pub fn check(s: &mut Session) -> Report {
     let mut out = section_findings(s);
+    out.extend(image_findings(s));
     let Some(board) = s.board_arc() else {
         // A document without a board source (models only, or drawings
         // alone) has no board to check against: that is not a fault.

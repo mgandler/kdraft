@@ -345,14 +345,18 @@ fn shape_value(s: &GraphicShape) -> R<Value> {
             path,
             width,
             height,
-        } => node(
-            "image",
-            vec![
+            keep_aspect,
+        } => {
+            let mut v = vec![
                 Value::str(path),
                 point_node("at", *at)?,
                 node("size", vec![num(*width)?, num(*height)?]),
-            ],
-        ),
+            ];
+            if !keep_aspect {
+                v.push(node("aspect", vec![Value::sym("free")]));
+            }
+            node("image", v)
+        }
     })
 }
 
@@ -894,6 +898,7 @@ fn read_shape(c: Node<'_>) -> R<Option<GraphicShape>> {
                 at: p("at")?,
                 width: size.f64_at(1)?,
                 height: size.f64_at(2)?,
+                keep_aspect: !c.find("aspect").is_some_and(|a| a.has_symbol("free")),
             }
         }
         _ => return Ok(None),

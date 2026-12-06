@@ -1075,6 +1075,87 @@ here (tests, CLI exports, headless editor screenshots).
   existing layer views in exports.
 - Not tried by a person.
 
+## Pictures and clipboard paste (2026-12-06)
+
+PNG, JPEG, GIF (first frame), WebP and SVG pictures as linked files on
+any page. Nobody has used this by hand; everything below was checked
+here with tests, CLI exports (PNG and PDF looked at, the PDF rendered
+with pdftoppm, the SVG export with rsvg-convert) and headless editor
+screenshots. Formats and limits: `docs/PICTURES.md`.
+
+- Review with files of other origin (a 1600 x 1000 JPEG at 200 dpi, a
+  PNG with transparency, a matplotlib plot as SVG, a hand-written SVG
+  with a gradient, a clip path, dashes, rotated text and opacity), four
+  in one `item.add_image`: PDF rendered with pdftoppm looks right, the
+  JPEG is in the PDF as JPEG (pdfimages), the PNG with its soft mask. The
+  matplotlib plot's curves are 300 dpi pictures, since matplotlib clips
+  everything (rectangular clip paths as vectors would be the next step).
+  Fixed in review: a row of several pictures stuck out of the drawing
+  area by its gaps; the size fields' numbers ran into their unit.
+- Not verified anywhere: the GitHub builds with eframe's clipboard
+  feature (Windows, macOS, Linux); the next CI run will show.
+- Document: the existing `(image "path" (at x y) (size w h))` node is
+  read and written unchanged; `(aspect free)` is added only when the
+  aspect ratio is unlocked. Paths are relative to the document's folder
+  (absolute when not possible); Save as to another folder rewrites them.
+- Drawing: raster files keep their bytes for PDF (a JPEG stays DCT, its
+  bytes verbatim in the PDF) and SVG output (right MIME type), and are
+  decoded once (at most 4096 px a side) for the screen and PNG. SVG via
+  usvg into kdraft's display list: solid fills and strokes, dashes,
+  transforms, markers, text (outlines, system fonts; missing families
+  drawn in IBM Plex Sans with a warning) stay vectors; gradients,
+  patterns, clip paths, masks, filters, group opacity, blend modes, dash
+  offsets and nested SVG images are drawn with resvg at 300 dpi in place,
+  with a warning naming them. Screen, PNG, PDF and SVG draw the same
+  display list (compared by eye on a mixed SVG).
+- Missing or unreadable file: red frame with a cross and the file name,
+  warning on export, `check` finding `image-file`. Changed file: read
+  again (stamp of size and time; the editor polls once a second).
+- Commands `item.add_image` (path or paths side by side, at, width,
+  height, page) and `item.set_image` (path, width, height, keep_aspect,
+  original, at), undoable, in `kdraft cmd list`. Default size from the
+  file's density (PNG pHYs, JPEG JFIF, else 96 dpi; SVG 96 units per
+  inch), fitted to the drawing area. Only the file header is read for
+  the size (a 24 MP JPEG is added in 0.01 s; decoding happens on the
+  render workers).
+- Editor: Insert > Image… (file dialog, outline at the pointer, click
+  places the centre), files dropped on the canvas (pictures placed side
+  by side as one undo step; other files opened as before), corner
+  handles (aspect kept when locked, Shift toggles), inspector section
+  Image (file, Replace…, Original size, W/H with lock, format line),
+  items list "Image <file name>" with its own icon.
+- Clipboard: eframe's `clipboard` feature is now on (it was off, so text
+  fields had no system clipboard either). Ctrl+V and Edit > Paste: a
+  bitmap is written to `<document>_images/pasted-<hash>.png` (once per
+  picture) and placed at the pointer or the middle of the canvas, one
+  undo step; text naming picture files places them; a text field with
+  the keyboard keeps its paste. A never-saved document gets "save the
+  document first" and nothing is written. kdraft has no copy/paste of
+  its own items, so there is nothing for a picture paste to conflict
+  with. Copied files from Explorer/Finder are not seen (egui reads text
+  and bitmaps only). No real clipboard was available here: not tried on
+  any platform.
+- Tests: document round trip (old and new form); render tests (pixels
+  of PNG, JPEG, GIF, WebP and SVG at known places, JPEG bytes in the
+  PDF, SVG paths as paths and no image object in PDF/SVG, gradient
+  fallback picture, missing font, changed and missing file, large
+  picture reduced); engine (sizes from density, fit to the drawing area,
+  set_image with undo, missing file placeholder/warning/finding, file
+  back on disk, Save as relinking, pasted file once and unsaved refusal);
+  kittest (Insert > Image with the dialog answered directly, drop of two
+  files, corner drag with and without Shift, inspector lock and Original
+  size, paste of a bitmap twice, undo, pasted path, unsaved document, a
+  text field keeping its paste). Test pictures are kdraft's own
+  (`fixtures/images`, `scripts/make-test-images.py`).
+- Size: release `kdraft` (CLI, without STEP) 14.2 MB -> 19.2 MB,
+  `kdraft-gui` (glow, without STEP) 27.2 MB -> 34.3 MB. Most of it is
+  usvg's text support (font shaping and reading: harfrust, skrifa,
+  read-fonts) and the clipboard crates; not measured one by one.
+- Not done: BMP/TIFF/HEIC; EXIF orientation; italic for generic SVG
+  families (IBM Plex Sans is bundled without italic); copying pictures
+  or items to the clipboard; pasted pictures are not moved along on Save
+  as (links are rewritten instead).
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and
@@ -1452,6 +1533,16 @@ used under BSD-3-Clause), mach2 on macOS (BSD-2-Clause OR MIT OR
 Apache-2.0); all GPL-3.0 compatible. wasmtime compiles a few C files (a C
 compiler is needed). OpenCascade's licence texts and the pointer to its
 source are in assets/licenses/ and shipped with the installers.
+
+Pictures (2026-12-06) add usvg and resvg 0.50 (Apache-2.0 OR MIT) with
+fontdb, fontconfig-parser, harfrust (MIT), skrifa 0.49 and read-fonts
+0.46 (MIT OR Apache-2.0), svgtypes, simplecss, data-url, imagesize,
+pico-args, xmlwriter, base64, rgb, tinyvec, unicode-bidi/script/vo (MIT
+and/or Apache-2.0, tinyvec also Zlib); png, zune-jpeg, gif and image-webp
+were already in the tree through krilla and are now used directly. The
+clipboard (eframe's `clipboard` feature) adds arboard, smithay-clipboard,
+wl-clipboard-rs, calloop and two Wayland protocol crates (MIT and/or
+Apache-2.0). MIT texts: assets/licenses/pictures-clipboard-MIT.txt.
 
 All pure Rust and GPL-3.0-compatible.
 

@@ -125,6 +125,7 @@ icons! {
     Unlink = "unlink",
     Settings = "settings",
     NetPick = "net-pick",
+    Image = "image",
 }
 
 struct P<'a> {
@@ -775,6 +776,21 @@ fn draw(p: &P<'_>, icon: Icon) {
         }
         I::Polyline => {
             p.path(&[(1.5, 13.5), (5.0, 4.0), (10.0, 11.0), (14.5, 2.5)], false);
+        }
+        I::Image => {
+            // A framed picture: a hill and a sun.
+            p.rect(1.5, 2.5, 14.5, 13.5);
+            p.path(
+                &[
+                    (1.5, 11.5),
+                    (5.5, 7.5),
+                    (9.0, 11.0),
+                    (11.0, 9.0),
+                    (14.5, 12.5),
+                ],
+                false,
+            );
+            p.circle(11.0, 5.5, 1.5);
         }
         I::NetPick => {
             // A trace ending in a via, picked by an arrow tip.

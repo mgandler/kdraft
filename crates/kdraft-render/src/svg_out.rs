@@ -204,12 +204,13 @@ impl Writer<'_> {
                 Item::Image(i) => {
                     let _ = writeln!(
                         self.out,
-                        "<image x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" href=\"data:image/png;base64,{}\"/>",
+                        "<image x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" href=\"data:{};base64,{}\"/>",
                         num(i.rect.min.x),
                         num(i.rect.min.y),
                         num(i.rect.width()),
                         num(i.rect.height()),
-                        base64(&i.png)
+                        i.format.mime(),
+                        base64(&i.data)
                     );
                 }
                 Item::Group(g) => {

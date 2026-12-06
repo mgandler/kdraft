@@ -243,12 +243,13 @@ impl App {
         if self.section(ui, "page", "Page") {
             ui.horizontal(|ui| {
                 Self::label_row(ui, "Title");
-                if let Some(s) = w::text_field(
+                if let Some(s) = w::text_field_named(
                     ui,
                     ("page-title", pi),
                     page.title.as_deref().unwrap_or(""),
                     FULL - w::LABEL_W,
                     "Page title",
+                    Some("Page title"),
                 ) {
                     self.cmd("page.rename", json!({ "title": s }));
                 }
@@ -620,12 +621,16 @@ impl App {
             Item::Dimension(d) => self.dimension_section(ui, d),
             Item::NoteList(n) => self.notes_section(ui, n),
             Item::Callout(c) => self.callout_section(ui, std::slice::from_ref(c)),
+            Item::Graphic(g) if crate::ui_image::is_image(it) => self.image_section(ui, g),
             Item::Graphic(g) => self.graphic_section(ui, &id, &g.shape),
             Item::Unknown(_) => {
                 ui.label("Unknown item kind (kept as written).");
             }
         }
-        self.style_section(ui, std::slice::from_ref(it));
+        // A picture has no line or text style of its own.
+        if !crate::ui_image::is_image(it) {
+            self.style_section(ui, std::slice::from_ref(it));
+        }
         self.item_actions(ui);
     }
 

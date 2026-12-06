@@ -18,6 +18,11 @@ Third-party material in this repository:
   (assets/licenses/RapidJSON-MIT.txt). wasmtime, which runs it, is
   Apache-2.0 WITH LLVM-exception.
 
+- Libraries for pictures and the clipboard (usvg, resvg, fontdb, png,
+  zune-jpeg, gif, image-webp, arboard, smithay-clipboard) are MIT
+  licensed (some also Apache-2.0 or Zlib); their MIT licence texts are
+  in assets/licenses/pictures-clipboard-MIT.txt.
+
 - assets/fonts: IBM Plex Sans (SIL Open Font License 1.1); see assets/ NOTICE files.
 - assets/sheets: KiCad's default drawing sheet; see assets/ NOTICE files.
 - crates/kdraft-doc/src/palette.rs: the board layer colours of KiCad's

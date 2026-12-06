@@ -40,6 +40,7 @@ impl App {
         let px = 1.0 / self.camera.zoom.max(1e-9);
         match it {
             Item::Graphic(g) => match &g.shape {
+                GraphicShape::Image { .. } => self.image_handles(g),
                 GraphicShape::Text { .. } => {
                     let ctx = self
                         .s
@@ -286,6 +287,13 @@ impl App {
                 let w = handles::wrap_width(tl, dir, raw);
                 let w = if self.snap { w.round() } else { w };
                 ("text.set", json!({ "id": id, "wrap": w.max(2.0) }))
+            }
+            (Item::Graphic(g), k) if matches!(g.shape, GraphicShape::Image { .. }) => {
+                let p = self.snap_point(raw, false);
+                let Some(c) = self.image_resize(g, k, p) else {
+                    return;
+                };
+                c
             }
             (Item::Graphic(g), k) => {
                 let p = self.snap_point(raw, false);

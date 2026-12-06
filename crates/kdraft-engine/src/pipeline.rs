@@ -384,6 +384,7 @@ pub fn sheet_context(s: &Session, kicad: Option<&KicadCli>) -> SheetContext {
                 set: Arc::clone(&s.models),
             }) as Arc<dyn kdraft_render::page::ModelDrawer>
         }),
+        pictures: Arc::clone(&s.pictures),
     }
 }
 
@@ -673,8 +674,9 @@ impl RenderInputs {
         s: &mut Session,
         kicad: Option<&KicadCli>,
     ) -> R<(RenderInputs, Vec<String>)> {
-        // A document of STEP models only draws on an empty board.
-        let models_only = !s.doc().has_board() && !s.doc().models().is_empty();
+        // A document without a board source (STEP models, pictures) draws
+        // on an empty board.
+        let models_only = !s.doc().has_board();
         let board = s
             .board_arc()
             .or_else(|| models_only.then(|| Arc::new(Board::default())))
