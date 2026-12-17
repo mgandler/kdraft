@@ -280,6 +280,23 @@ column is a key, or `("key" "HEADING")` when it was renamed. A document
 written before any of this reads unchanged: nothing set, everything as
 kdraft decides.
 
+## In the editor
+
+The Table section of the inspector holds the whole setup. The lists of
+columns and grouping keys show what is chosen; what can be added sits
+behind "Add a column (n)" / "Group by more (n)" with a **search box**
+over it, matched the same loose way as everything else, so `part` finds
+`Part Number` and `Supplier Part Number 1`. The search belongs to the
+list that is open and is forgotten when it closes.
+
+The BOM is built once per change, not once per frame: the session keeps
+the last one with the inputs it was built from (the board, the schematic
+BOM, and the mapping and grouping, which follow the document's BOM setup
+and its tables' filters). Grouping a board of 420 parts with 40 fields
+took 3.7 ms on every call before and 0.06 ms from the cache; one frame
+of the Table section, which asks several times, went from 26 ms to
+0.15 ms.
+
 ## Checks
 
 | code | severity | what |

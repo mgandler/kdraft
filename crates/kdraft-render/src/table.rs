@@ -553,10 +553,16 @@ pub fn bom_default_columns(bom: &kdraft_board::bom::Bom) -> Vec<kdraft_doc::Tabl
 /// Every column a BOM table can show, in the order they are offered:
 /// the built-ins, then one `field:<label>` per part field.
 pub fn bom_columns(bom: &kdraft_board::bom::Bom) -> Vec<String> {
+    bom_columns_of_fields(&bom.fields())
+}
+
+/// [`bom_columns`] from a field list already gathered (the editor builds
+/// one per frame at most).
+pub fn bom_columns_of_fields(fields: &[String]) -> Vec<String> {
     let mut v: Vec<String> = BOM_BUILTIN_COLUMNS.iter().map(|s| s.to_string()).collect();
     v.extend(
-        bom.fields()
-            .into_iter()
+        fields
+            .iter()
             .map(|f| format!("{}{f}", kdraft_board::bom::FIELD_PREFIX)),
     );
     v

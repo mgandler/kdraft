@@ -1451,6 +1451,32 @@ and the fields were not the problem.
   field no symbol carries is handled either way (an empty column is
   dropped).
 
+## BOM sidebar: a search over the fields, and the stall fixed (2026-12-17)
+
+From the user, on his own 422-footprint board with 61 part fields: "add
+a filter to the additional fields to e.g. search for Part. there is a
+performance problem with the sidebar for the table."
+
+- **Search.** "Add a column (n)" and "Group by more (n)" have a search
+  box, matched by `norm_field` containment (so `part` finds
+  `Part Number` and `Supplier Part Number 1`, and `MPN` it does not).
+  Cleared whenever the list closes, so it never hides what the next
+  look is for.
+- **The stall.** `Session::effective_bom` rebuilt the BOM on every
+  call -- cloning it, filling in board fields and attributes over every
+  footprint, and regrouping -- and the inspector asked several times a
+  frame. The session now keeps the last BOM with the inputs it was
+  built from (the board `Arc`, the schematic BOM `Arc`, and the mapping
+  and grouping from `bom_mapping`); the `Arc`s are held, not just
+  compared, so an address cannot be reused behind the cache. A fork
+  starts with an empty cache. The Table section also builds the BOM and
+  its field list once per frame instead of once per row.
+- Measured on a synthetic board of the user's shape (420 footprints, 40
+  fields, 80 BOM lines; kdraft's own, generated for the measurement and
+  not in the repo), release build: `effective_bom` 3.74 ms -> 0.055 ms,
+  one inspector frame 26.5 ms -> 0.15 ms. `Bom::fields()` was 0.05 ms
+  and not the problem.
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and

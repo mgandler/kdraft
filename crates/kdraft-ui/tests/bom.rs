@@ -127,3 +127,53 @@ fn the_bom_setup_is_edited_in_the_inspector_and_saved_as_a_template() {
     assert!(h.state().user.bom_setups().len() <= 1);
     h.get_by_label(S::BOM_TEMPLATE);
 }
+
+/// A board with many fields: the lists are searchable, and the search is
+/// forgotten when the list closes.
+#[test]
+fn the_field_lists_can_be_searched() {
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().open_at_start(board().to_path_buf());
+    wait(&mut h, "document", |a| a.s.board().is_some());
+    h.run_steps(2);
+    let id = bom_table(h.state());
+    let page = h
+        .state()
+        .s
+        .doc()
+        .pages
+        .iter()
+        .position(|p| {
+            p.items
+                .iter()
+                .any(|i| i.id() == Some(&kdraft_doc::Id(id.clone())))
+        })
+        .unwrap();
+    h.state_mut().cmd("page.select", json!({ "index": page }));
+    h.state_mut().cmd("select.set", json!({ "ids": [id] }));
+    h.run_steps(3);
+    // The columns that can be added are behind a toggle with a count.
+    h.get_by_label_contains(S::BOM_COLUMNS_MORE).click();
+    h.run_steps(2);
+    h.get_by_label("field:Part Number");
+    h.get_by_label("field:Manufacturer");
+    // Searching narrows, loosely: "part" finds Part Number.
+    h.state_mut().bom_cols_search = "part".into();
+    h.run_steps(2);
+    h.get_by_label("field:Part Number");
+    assert!(h.query_by_label("field:Manufacturer").is_none());
+    assert!(kdraft_ui::ui_bom::field_matches(
+        "field:Supplier Part Number 1",
+        "part"
+    ));
+    assert!(kdraft_ui::ui_bom::field_matches(
+        "field:Part Number",
+        "PART_NUMBER"
+    ));
+    assert!(!kdraft_ui::ui_bom::field_matches("field:MPN", "part"));
+    // Closing the list forgets the search.
+    h.get_by_label(S::BOM_COLUMNS_FEWER).click();
+    h.run_steps(2);
+    assert!(h.state().bom_cols_search.is_empty());
+}

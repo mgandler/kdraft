@@ -120,6 +120,46 @@ pub struct Session {
     /// Placed picture files, read on use (not part of the document); their
     /// folder follows the document's.
     pub pictures: Arc<kdraft_render::picture::Pictures>,
+    /// The last BOM built, with the inputs it was built from. Building
+    /// one means grouping every part of the board, so the editor would
+    /// otherwise do it several times a frame (see [`Session::
+    /// effective_bom`]).
+    bom_cache: std::sync::Mutex<Option<BomCache>>,
+}
+
+/// A BOM and what it was built from. Every input is held, not just
+/// compared: an `Arc` kept alive cannot have its address reused, so
+/// pointer identity is enough to tell "the same board" from "another
+/// board that happens to sit where the old one did".
+struct BomCache {
+    board: Option<Arc<Board>>,
+    schematic: Option<Arc<kdraft_board::bom::Bom>>,
+    mapping: kdraft_board::bom::BomMapping,
+    out: Arc<kdraft_board::bom::Bom>,
+}
+
+impl BomCache {
+    /// True when this BOM was built from exactly these inputs.
+    fn fits(
+        &self,
+        board: Option<&Arc<Board>>,
+        schematic: Option<&Arc<kdraft_board::bom::Bom>>,
+        mapping: &kdraft_board::bom::BomMapping,
+    ) -> bool {
+        let same = |a: Option<&Arc<Board>>, b: &Option<Arc<Board>>| match (a, b) {
+            (Some(x), Some(y)) => Arc::ptr_eq(x, y),
+            (None, None) => true,
+            _ => false,
+        };
+        let same_bom = |a: Option<&Arc<kdraft_board::bom::Bom>>,
+                        b: &Option<Arc<kdraft_board::bom::Bom>>| match (a, b)
+        {
+            (Some(x), Some(y)) => Arc::ptr_eq(x, y),
+            (None, None) => true,
+            _ => false,
+        };
+        same(board, &self.board) && same_bom(schematic, &self.schematic) && self.mapping == *mapping
+    }
 }
 
 impl std::fmt::Debug for Session {
@@ -193,6 +233,7 @@ fn load_project(board: &Path, format: &kdraft_doc::BoardFormat) -> Option<(Proje
 impl Session {
     fn with_doc(doc: Document, doc_path: Option<PathBuf>, fonts: Arc<Fonts>) -> Session {
         Session {
+            bom_cache: std::sync::Mutex::new(None),
             doc: Arc::new(doc),
             rev: 0,
             next_rev: 1,
@@ -394,13 +435,28 @@ impl Session {
     }
 
     /// The BOM in use: the schematic one, else derived from the board
-    /// (empty without a board), with the document's field mapping.
+    /// (empty without a board), with the document's field mapping and
+    /// grouping.
+    ///
+    /// Building it groups every part of the board, so the result is kept
+    /// until one of its inputs changes: the board, the schematic BOM, or
+    /// the mapping and grouping (which follow the document's BOM setup
+    /// and the filters of its BOM tables, see `kdraft_doc::bom_mapping`).
     pub fn effective_bom(&self) -> Arc<kdraft_board::bom::Bom> {
         let map = kdraft_doc::bom_mapping(self.doc());
-        match (&self.bom, self.board()) {
+        let board = self.board.board.clone();
+        let schematic = self.bom.clone();
+        if let Ok(c) = self.bom_cache.lock() {
+            if let Some(c) = c.as_ref() {
+                if c.fits(board.as_ref(), schematic.as_ref(), &map) {
+                    return Arc::clone(&c.out);
+                }
+            }
+        }
+        let out = match (&schematic, &board) {
             (Some(b), _) => {
                 let mut b = (**b).clone();
-                if let Some(bd) = self.board() {
+                if let Some(bd) = &board {
                     kdraft_board::bom::add_board_fields(&mut b, bd);
                     kdraft_board::bom::add_board_attrs(&mut b, bd);
                 }
@@ -411,13 +467,24 @@ impl Session {
             (None, None) => Arc::new(kdraft_board::bom::Bom::empty(
                 kdraft_board::bom::BomSource::Pcb,
             )),
+        };
+        if let Ok(mut c) = self.bom_cache.lock() {
+            *c = Some(BomCache {
+                board,
+                schematic,
+                mapping: map,
+                out: Arc::clone(&out),
+            });
         }
+        out
     }
 
     /// A copy of the document, board and sheets without undo history,
     /// for work on another thread (drawing checks).
     pub fn fork(&self) -> Session {
         Session {
+            // The fork builds its own BOM when it needs one.
+            bom_cache: std::sync::Mutex::new(None),
             doc: Arc::clone(&self.doc),
             rev: self.rev,
             next_rev: self.next_rev,

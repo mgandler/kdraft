@@ -332,6 +332,10 @@ pub struct App {
     pub layers_expanded: bool,
     /// The BOM column list shows the columns that can be added.
     pub bom_cols_expanded: bool,
+    /// Search over that list; forgotten when the list closes.
+    pub bom_cols_search: String,
+    /// Search over the grouping list.
+    pub bom_group_search: String,
     /// The BOM grouping list shows the keys that can be added.
     pub bom_group_expanded: bool,
     /// Item under the pointer on the canvas.
@@ -590,6 +594,8 @@ impl App {
             layer_filter: String::new(),
             layers_expanded: false,
             bom_cols_expanded: false,
+            bom_cols_search: String::new(),
+            bom_group_search: String::new(),
             bom_group_expanded: false,
             hover_item: None,
             tree_hover: None,

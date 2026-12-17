@@ -26,18 +26,36 @@ const QUICK: [(&str, &str); 6] = [
     ("side=back", "Back"),
 ];
 
+/// Does `key` answer the search `q`? Loose, as the field mapping is:
+/// case, spaces, dashes and underscores are ignored, the `field:` prefix
+/// is not part of the name, and a match anywhere in it counts, so "part"
+/// finds `Part Number` and `Supplier Part Number 1`.
+pub fn field_matches(key: &str, q: &str) -> bool {
+    use kdraft_board::bom::{norm_field, FIELD_PREFIX};
+    let q = norm_field(q);
+    if q.is_empty() {
+        return true;
+    }
+    let name = key.strip_prefix(FIELD_PREFIX).unwrap_or(key);
+    norm_field(name).contains(&q) || norm_field(key).contains(&q)
+}
+
 impl App {
     /// Everything about a BOM table, under the Table section.
     pub(crate) fn bom_sections(&mut self, ui: &mut egui::Ui, t: &Table) {
+        // The BOM and its field list are built once for the whole
+        // section: every row below would otherwise ask for them again.
+        let bom = self.bom();
+        let fields = bom.fields();
         // From where the text comes, how the lines are grouped, which
         // columns, which lines: document-wide settings first, then the
         // two that belong to this table.
         self.bom_template_row(ui);
-        self.bom_mapping_rows(ui);
-        self.bom_group_rows(ui);
-        self.bom_columns_rows(ui, t);
-        self.bom_filter_rows(ui, t);
-        self.bom_notes(ui);
+        self.bom_mapping_rows(ui, &fields);
+        self.bom_group_rows(ui, &fields);
+        self.bom_columns_rows(ui, t, &bom, &fields);
+        self.bom_filter_rows(ui, t, &bom);
+        self.bom_notes(ui, &bom);
     }
 
     /// The BOM a table shows (with the document's mapping and grouping).
@@ -127,11 +145,16 @@ impl App {
     }
 
     /// The columns of this table: tick, reorder, rename.
-    fn bom_columns_rows(&mut self, ui: &mut egui::Ui, t: &Table) {
-        let bom = self.bom();
-        let all = kdraft_render::table::bom_columns(&bom);
+    fn bom_columns_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: &Table,
+        bom: &kdraft_board::bom::Bom,
+        fields: &[String],
+    ) {
+        let all = kdraft_render::table::bom_columns_of_fields(fields);
         let shown: Vec<TableColumn> =
-            kdraft_render::table::bom_columns_of(t, self.s.doc(), &bom).into_owned();
+            kdraft_render::table::bom_columns_of(t, self.s.doc(), bom).into_owned();
         let own = !t.columns.is_empty();
         ui.horizontal(|ui| {
             Self::label_row(ui, S::BOM_COLUMNS);
@@ -211,6 +234,15 @@ impl App {
             .cloned()
             .collect();
         if self.bom_cols_expanded {
+            let q = self.search_row(ui, "bom-col-search", true, rest.len());
+            let rest: Vec<String> = rest
+                .iter()
+                .filter(|k| field_matches(k, &q))
+                .cloned()
+                .collect();
+            if rest.is_empty() {
+                self.small(ui, S::BOM_SEARCH_NONE, false);
+            }
             for key in &rest {
                 ui.horizontal(|ui| {
                     let mut on = false;
@@ -238,6 +270,9 @@ impl App {
             };
             if w::disclosure(ui, &label, self.bom_cols_expanded) {
                 self.bom_cols_expanded = !self.bom_cols_expanded;
+                // A search that outlives its list hides what the next
+                // one is looking for.
+                self.bom_cols_search.clear();
             }
         }
         if let Some(v) = next {
@@ -245,8 +280,50 @@ impl App {
         }
     }
 
+    /// A search box over a list of fields; returns what is typed. The
+    /// text belongs to the list that is open and is forgotten when it
+    /// closes.
+    fn search_row(&mut self, ui: &mut egui::Ui, id: &str, columns: bool, n: usize) -> String {
+        let cur = if columns {
+            self.bom_cols_search.clone()
+        } else {
+            self.bom_group_search.clone()
+        };
+        let hint = format!("{} ({n})", S::BOM_SEARCH);
+        ui.horizontal(|ui| {
+            let mut text = cur.clone();
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut text)
+                    .id(egui::Id::unique(("bom-search", id)))
+                    .hint_text(&hint)
+                    .desired_width(150.0)
+                    .font(text::body()),
+            );
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, S::BOM_SEARCH));
+            if text != cur {
+                if columns {
+                    self.bom_cols_search = text.clone();
+                } else {
+                    self.bom_group_search = text.clone();
+                }
+            }
+            if !text.is_empty()
+                && w::icon_button(ui, Icon::Close, S::BOM_SEARCH_CLEAR, None, true, false).clicked()
+            {
+                text.clear();
+                if columns {
+                    self.bom_cols_search.clear();
+                } else {
+                    self.bom_group_search.clear();
+                }
+            }
+            text
+        })
+        .inner
+    }
+
     /// Which lines this table shows.
-    fn bom_filter_rows(&mut self, ui: &mut egui::Ui, t: &Table) {
+    fn bom_filter_rows(&mut self, ui: &mut egui::Ui, t: &Table, bom: &kdraft_board::bom::Bom) {
         let filter: Vec<String> = kdraft_render::table::bom_filter_of(t, self.s.doc()).to_vec();
         let own = !t.filter.is_empty();
         ui.horizontal(|ui| {
@@ -304,8 +381,7 @@ impl App {
             }
         });
         if !filter.is_empty() {
-            let bom = self.bom();
-            let n = kdraft_render::table::bom_rows(&bom, &filter).len();
+            let n = kdraft_render::table::bom_rows(bom, &filter).len();
             let total = bom.lines.len();
             let from = if own {
                 S::BOM_FILTER_SHOWS
@@ -320,9 +396,7 @@ impl App {
     }
 
     /// Which field fills VALUE and FOOTPRINT (document-wide).
-    fn bom_mapping_rows(&mut self, ui: &mut egui::Ui) {
-        let bom = self.bom();
-        let fields = bom.fields();
+    fn bom_mapping_rows(&mut self, ui: &mut egui::Ui, fields: &[String]) {
         for (key, label) in [
             ("value", S::BOM_VALUE_FROM),
             ("footprint", S::BOM_FOOTPRINT_FROM),
@@ -357,16 +431,15 @@ impl App {
 
     /// What the lines are grouped by (document-wide), with the keys a
     /// filter added marked as such.
-    fn bom_group_rows(&mut self, ui: &mut egui::Ui) {
-        let bom = self.bom();
+    fn bom_group_rows(&mut self, ui: &mut egui::Ui, fields: &[String]) {
         let own = self.s.doc().bom.mapping.group_keys();
         let added = kdraft_doc::bom_filter_group_keys(self.s.doc());
         let all: Vec<String> = kdraft_board::bom::COND_KEYS
             .iter()
             .map(|s| s.to_string())
             .chain(
-                bom.fields()
-                    .into_iter()
+                fields
+                    .iter()
                     .map(|f| format!("{}{f}", kdraft_board::bom::FIELD_PREFIX)),
             )
             .collect();
@@ -436,6 +509,15 @@ impl App {
         }
         let rest: Vec<String> = all.iter().filter(|k| !keys.contains(k)).cloned().collect();
         if self.bom_group_expanded {
+            let q = self.search_row(ui, "bom-group-search", false, rest.len());
+            let rest: Vec<String> = rest
+                .iter()
+                .filter(|k| field_matches(k, &q))
+                .cloned()
+                .collect();
+            if rest.is_empty() {
+                self.small(ui, S::BOM_SEARCH_NONE, false);
+            }
             for key in &rest {
                 ui.horizontal(|ui| {
                     let mut on = false;
@@ -463,6 +545,7 @@ impl App {
             };
             if w::disclosure(ui, &label, self.bom_group_expanded) {
                 self.bom_group_expanded = !self.bom_group_expanded;
+                self.bom_group_search.clear();
             }
         }
         if own.is_empty() {
@@ -475,8 +558,8 @@ impl App {
 
     /// What the BOM had to decide: a column filled from a field, one left
     /// empty, a grouping field the board does not have.
-    fn bom_notes(&mut self, ui: &mut egui::Ui) {
-        let notes: Vec<String> = self.bom().notes.clone();
+    fn bom_notes(&mut self, ui: &mut egui::Ui, bom: &kdraft_board::bom::Bom) {
+        let notes: Vec<String> = bom.notes.clone();
         for n in notes {
             self.small(ui, &n, true);
         }
