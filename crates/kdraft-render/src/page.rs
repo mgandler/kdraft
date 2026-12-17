@@ -65,6 +65,9 @@ pub struct SheetContext {
     pub models: Option<std::sync::Arc<dyn ModelDrawer>>,
     /// Placed picture files, relative to the document's folder.
     pub pictures: std::sync::Arc<crate::picture::Pictures>,
+    /// The BOM as it stands, built once by whoever made this context
+    /// (the session). `None`: every BOM table builds its own.
+    pub effective_bom: Option<BomSnapshot>,
 }
 
 /// Draws views of kind `model` (the engine's STEP models).
@@ -73,25 +76,96 @@ pub trait ModelDrawer: Send + Sync + std::fmt::Debug {
     fn draw(&self, v: &View, styles: &kdraft_doc::Styles) -> (Vec<Item>, Vec<String>);
 }
 
-/// The BOM to show: the schematic's if exported, else the PCB fallback,
-/// built the way the document's BOM setup says (fields feeding the
-/// built-in columns, grouping; `kdraft_doc::bom_mapping`).
-pub fn bom_for(doc: &Document, board: &Board, ctx: &SheetContext) -> kdraft_board::bom::Bom {
-    let map = kdraft_doc::bom_mapping(doc);
-    match &ctx.bom {
-        Some(b) => {
-            let mut b = (**b).clone();
-            // What the schematic does not carry comes from the board: a
-            // field that lives on the footprint but not on the symbol,
-            // and the mount type and side, which the export knows
-            // nothing of.
-            kdraft_board::bom::add_board_fields(&mut b, board);
-            kdraft_board::bom::add_board_attrs(&mut b, board);
-            kdraft_board::bom::apply_mapping(&mut b, &map);
-            b
+/// A BOM, with the inputs it was built from.
+///
+/// Building one groups every part of the board -- milliseconds on a
+/// board of a few hundred parts -- and a page with BOM tables, the
+/// canvas asking for an item's bounds, and the editor's sidebar would
+/// each build their own. So it is built once and passed along in the
+/// [`SheetContext`], and whoever uses it checks that it still fits: a
+/// BOM that misses a change is a wrong drawing, which is worse than a
+/// slow one.
+#[derive(Debug, Clone)]
+pub struct BomSnapshot {
+    bom: std::sync::Arc<kdraft_board::bom::Bom>,
+    /// What the document asked for when this was built (the BOM setup
+    /// and the filters of its tables, `kdraft_doc::bom_mapping`).
+    mapping: kdraft_board::bom::BomMapping,
+    /// The board it was built from, by content.
+    board: kdraft_board::BoardHash,
+    /// The schematic BOM it was built from, by identity.
+    schematic: Option<std::sync::Arc<kdraft_board::bom::Bom>>,
+}
+
+impl BomSnapshot {
+    /// Builds the BOM of `doc`: the schematic's if there is one, else
+    /// derived from the board, with the document's field mapping and
+    /// grouping.
+    pub fn build(
+        doc: &Document,
+        board: &Board,
+        schematic: Option<&std::sync::Arc<kdraft_board::bom::Bom>>,
+    ) -> BomSnapshot {
+        let mapping = kdraft_doc::bom_mapping(doc);
+        let bom = match schematic {
+            Some(b) => {
+                let mut b = (**b).clone();
+                // What the schematic does not carry comes from the
+                // board: a field that lives on the footprint but not on
+                // the symbol, and the mount type and side, which the
+                // export knows nothing of.
+                kdraft_board::bom::add_board_fields(&mut b, board);
+                kdraft_board::bom::add_board_attrs(&mut b, board);
+                kdraft_board::bom::apply_mapping(&mut b, &mapping);
+                b
+            }
+            None => kdraft_board::bom::from_board_with(board, &mapping),
+        };
+        BomSnapshot {
+            bom: std::sync::Arc::new(bom),
+            mapping,
+            board: board.hash,
+            schematic: schematic.cloned(),
         }
-        None => kdraft_board::bom::from_board_with(board, &map),
     }
+
+    /// The BOM itself.
+    pub fn bom(&self) -> &std::sync::Arc<kdraft_board::bom::Bom> {
+        &self.bom
+    }
+
+    /// True when this BOM is the one `doc` and `board` would build now:
+    /// the same board (by content), the same schematic BOM, and the same
+    /// mapping, grouping and table filters.
+    pub fn fits(
+        &self,
+        doc: &Document,
+        board: &Board,
+        schematic: Option<&std::sync::Arc<kdraft_board::bom::Bom>>,
+    ) -> bool {
+        let same = match (&self.schematic, schematic) {
+            (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        same && self.board == board.hash && self.mapping == kdraft_doc::bom_mapping(doc)
+    }
+}
+
+/// The BOM to show: the one the context carries when it still fits,
+/// else built here (so the renderer works without a session, as the
+/// command-line tool and the tests use it).
+pub fn bom_for(
+    doc: &Document,
+    board: &Board,
+    ctx: &SheetContext,
+) -> std::sync::Arc<kdraft_board::bom::Bom> {
+    if let Some(s) = &ctx.effective_bom {
+        if s.fits(doc, board, ctx.bom.as_ref()) {
+            return std::sync::Arc::clone(s.bom());
+        }
+    }
+    std::sync::Arc::clone(BomSnapshot::build(doc, board, ctx.bom.as_ref()).bom())
 }
 
 /// Renders every page. `sheet_for` gives each page's sheet, `plot_for`

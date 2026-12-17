@@ -725,6 +725,7 @@ pub fn check(s: &mut Session) -> Report {
                 if v.label.moved() {
                     let ctx = crate::bounds::BoundsCtx {
                         bom: None,
+                        effective_bom: None,
                         doc: Some(&inputs.doc),
                         board: Some(&board),
                         fonts: &inputs.fonts,

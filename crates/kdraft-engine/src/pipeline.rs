@@ -418,6 +418,9 @@ pub fn sheet_context(s: &Session, kicad: Option<&KicadCli>) -> SheetContext {
         }),
         project_vars: project_vars(s),
         bom: s.schematic_bom(),
+        // Built once here: every BOM table on every page would
+        // otherwise group the board's parts again.
+        effective_bom: Some(s.bom_snapshot()),
         net_classes: s.net_classes(),
         models: (!s.models.loaded.is_empty() || !s.models.errors.is_empty()).then(|| {
             Arc::new(crate::models::Drawer {
@@ -887,6 +890,10 @@ pub fn export(s: &mut Session, o: &ExportOptions) -> R<Exported> {
             let b = fetch_bom(&bp, s.board(), k, &o.cache, &mut notes);
             s.set_bom(b.clone());
             inputs.ctx.bom = b;
+            // The BOM that was built before this one arrived is not the
+            // one to draw (it would be noticed and rebuilt per table,
+            // but once here is enough).
+            inputs.ctx.effective_bom = Some(s.bom_snapshot());
         }
         if o.sheet_from_kicad {
             inputs.sheet_svgs = kicad_sheets(s, k, &o.cache, &mut notes)?;

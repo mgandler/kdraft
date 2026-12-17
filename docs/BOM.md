@@ -322,13 +322,22 @@ over it, matched the same loose way as everything else, so `part` finds
 `Part Number` and `Supplier Part Number 1`. The search belongs to the
 list that is open and is forgotten when it closes.
 
-The BOM is built once per change, not once per frame: the session keeps
-the last one with the inputs it was built from (the board, the schematic
-BOM, and the mapping and grouping, which follow the document's BOM setup
-and its tables' filters). Grouping a board of 420 parts with 40 fields
-took 3.7 ms on every call before and 0.06 ms from the cache; one frame
-of the Table section, which asks several times, went from 26 ms to
-0.15 ms.
+The BOM is built once per change, not once per frame or once per table.
+The session keeps the last one with the inputs it was built from -- the
+board (by content), the schematic BOM, and the mapping and grouping,
+which follow the document's BOM setup and its tables' filters -- and
+hands that same `BomSnapshot` to the renderer and to the bounds
+machinery in their contexts. Whoever uses one checks that it still
+fits and builds its own if it does not, so a renderer without a session
+(the command-line tool, the tests) works unchanged and a snapshot that
+has gone stale is never drawn.
+
+On a board of 420 parts with 40 fields (release build): grouping took
+3.7 ms, and it happened in the sidebar several times a frame, in the
+bounds of every BOM table the canvas measured, and once per BOM table
+per page render. Now the sidebar's frame costs 0.15 ms instead of 26 ms,
+a BOM page renders in 0.83 ms instead of 8.8 ms, and measuring a BOM
+table costs 0.34 ms instead of 4.1 ms.
 
 ## Checks
 

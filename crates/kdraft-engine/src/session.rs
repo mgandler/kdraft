@@ -120,46 +120,11 @@ pub struct Session {
     /// Placed picture files, read on use (not part of the document); their
     /// folder follows the document's.
     pub pictures: Arc<kdraft_render::picture::Pictures>,
-    /// The last BOM built, with the inputs it was built from. Building
-    /// one means grouping every part of the board, so the editor would
-    /// otherwise do it several times a frame (see [`Session::
-    /// effective_bom`]).
-    bom_cache: std::sync::Mutex<Option<BomCache>>,
-}
-
-/// A BOM and what it was built from. Every input is held, not just
-/// compared: an `Arc` kept alive cannot have its address reused, so
-/// pointer identity is enough to tell "the same board" from "another
-/// board that happens to sit where the old one did".
-struct BomCache {
-    board: Option<Arc<Board>>,
-    schematic: Option<Arc<kdraft_board::bom::Bom>>,
-    mapping: kdraft_board::bom::BomMapping,
-    out: Arc<kdraft_board::bom::Bom>,
-}
-
-impl BomCache {
-    /// True when this BOM was built from exactly these inputs.
-    fn fits(
-        &self,
-        board: Option<&Arc<Board>>,
-        schematic: Option<&Arc<kdraft_board::bom::Bom>>,
-        mapping: &kdraft_board::bom::BomMapping,
-    ) -> bool {
-        let same = |a: Option<&Arc<Board>>, b: &Option<Arc<Board>>| match (a, b) {
-            (Some(x), Some(y)) => Arc::ptr_eq(x, y),
-            (None, None) => true,
-            _ => false,
-        };
-        let same_bom = |a: Option<&Arc<kdraft_board::bom::Bom>>,
-                        b: &Option<Arc<kdraft_board::bom::Bom>>| match (a, b)
-        {
-            (Some(x), Some(y)) => Arc::ptr_eq(x, y),
-            (None, None) => true,
-            _ => false,
-        };
-        same(board, &self.board) && same_bom(schematic, &self.schematic) && self.mapping == *mapping
-    }
+    /// The last BOM built, with the inputs it was built from
+    /// (`kdraft_render::page::BomSnapshot`). Building one groups every
+    /// part of the board, so the sidebar, the canvas and every page
+    /// render read this one instead of building their own.
+    bom_cache: std::sync::Mutex<Option<kdraft_render::page::BomSnapshot>>,
 }
 
 impl std::fmt::Debug for Session {
@@ -438,45 +403,35 @@ impl Session {
     /// (empty without a board), with the document's field mapping and
     /// grouping.
     ///
-    /// Building it groups every part of the board, so the result is kept
-    /// until one of its inputs changes: the board, the schematic BOM, or
-    /// the mapping and grouping (which follow the document's BOM setup
-    /// and the filters of its BOM tables, see `kdraft_doc::bom_mapping`).
+    /// Kept until one of its inputs changes -- the board, the schematic
+    /// BOM, or the mapping and grouping, which follow the document's BOM
+    /// setup and the filters of its BOM tables. The same snapshot is
+    /// handed to the renderer and to the bounds machinery
+    /// ([`Session::bom_snapshot`]), so a page, the canvas and the
+    /// sidebar all read one BOM.
     pub fn effective_bom(&self) -> Arc<kdraft_board::bom::Bom> {
-        let map = kdraft_doc::bom_mapping(self.doc());
-        let board = self.board.board.clone();
-        let schematic = self.bom.clone();
+        Arc::clone(self.bom_snapshot().bom())
+    }
+
+    /// [`Session::effective_bom`] with the inputs it was built from, for
+    /// a render or bounds context.
+    pub fn bom_snapshot(&self) -> kdraft_render::page::BomSnapshot {
+        static EMPTY: std::sync::OnceLock<Board> = std::sync::OnceLock::new();
+        let board = self
+            .board()
+            .unwrap_or_else(|| EMPTY.get_or_init(Board::default));
         if let Ok(c) = self.bom_cache.lock() {
             if let Some(c) = c.as_ref() {
-                if c.fits(board.as_ref(), schematic.as_ref(), &map) {
-                    return Arc::clone(&c.out);
+                if c.fits(self.doc(), board, self.bom.as_ref()) {
+                    return c.clone();
                 }
             }
         }
-        let out = match (&schematic, &board) {
-            (Some(b), _) => {
-                let mut b = (**b).clone();
-                if let Some(bd) = &board {
-                    kdraft_board::bom::add_board_fields(&mut b, bd);
-                    kdraft_board::bom::add_board_attrs(&mut b, bd);
-                }
-                kdraft_board::bom::apply_mapping(&mut b, &map);
-                Arc::new(b)
-            }
-            (None, Some(b)) => Arc::new(kdraft_board::bom::from_board_with(b, &map)),
-            (None, None) => Arc::new(kdraft_board::bom::Bom::empty(
-                kdraft_board::bom::BomSource::Pcb,
-            )),
-        };
+        let snap = kdraft_render::page::BomSnapshot::build(self.doc(), board, self.bom.as_ref());
         if let Ok(mut c) = self.bom_cache.lock() {
-            *c = Some(BomCache {
-                board,
-                schematic,
-                mapping: map,
-                out: Arc::clone(&out),
-            });
+            *c = Some(snap.clone());
         }
-        out
+        snap
     }
 
     /// A copy of the document, board and sheets without undo history,
@@ -849,7 +804,8 @@ impl Session {
                 .then(|| EMPTY.get_or_init(kdraft_board::Board::default))
         });
         BoundsCtx {
-            bom: self.bom.as_deref(),
+            bom: self.bom.clone(),
+            effective_bom: Some(self.bom_snapshot()),
             doc: Some(&self.doc),
             board,
             fonts: &self.fonts,

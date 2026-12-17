@@ -20,7 +20,11 @@ pub enum BoundsMode {
 
 pub struct BoundsCtx<'a> {
     /// The schematic BOM if known (else BOM tables use the PCB fallback).
-    pub bom: Option<&'a kdraft_board::bom::Bom>,
+    pub bom: Option<std::sync::Arc<kdraft_board::bom::Bom>>,
+    /// The BOM as it stands, built once by the session; `None` builds
+    /// one here. Measuring a BOM table would otherwise group every part
+    /// of the board, once per item and per frame.
+    pub effective_bom: Option<kdraft_render::page::BomSnapshot>,
     /// The document (dimensions find their view in it).
     pub doc: Option<&'a Document>,
     pub board: Option<&'a Board>,
@@ -117,20 +121,20 @@ pub fn item_bounds(item: &Item, ctx: &BoundsCtx<'_>) -> Option<BBox> {
                 // The PCB-derived BOM (the schematic one is only known at
                 // export time).
                 (Some(b), TableKind::Bom) => {
-                    let map = ctx.doc.map(kdraft_doc::bom_mapping).unwrap_or_default();
-                    let bom = match ctx.bom {
-                        Some(x) => {
-                            let mut x = x.clone();
-                            kdraft_board::bom::add_board_fields(&mut x, b);
-                            kdraft_board::bom::add_board_attrs(&mut x, b);
-                            kdraft_board::bom::apply_mapping(&mut x, &map);
-                            x
-                        }
-                        None => kdraft_board::bom::from_board_with(b, &map),
-                    };
-                    let nums = kdraft_board::bom::number_lines(&bom.lines, &Default::default());
                     let default = kdraft_doc::Document::new("");
                     let doc = ctx.doc.unwrap_or(&default);
+                    // The BOM the session already built, when it still
+                    // fits; without one (the checks, the tests) it is
+                    // built here.
+                    let bom = match &ctx.effective_bom {
+                        Some(s) if s.fits(doc, b, ctx.bom.as_ref()) => {
+                            std::sync::Arc::clone(s.bom())
+                        }
+                        _ => std::sync::Arc::clone(
+                            kdraft_render::page::BomSnapshot::build(doc, b, ctx.bom.as_ref()).bom(),
+                        ),
+                    };
+                    let nums = kdraft_board::bom::number_lines(&bom.lines, &Default::default());
                     let cols = table::bom_columns_of(t, doc, &bom);
                     let style = TableStyle::from_style(&item.effective_style(ctx.styles));
                     let (_, bx) = table::layout(
@@ -414,6 +418,7 @@ mod tests {
         let styles = Styles::default();
         let ctx = BoundsCtx {
             bom: None,
+            effective_bom: None,
             doc: None,
             board: None,
             fonts: &fonts,

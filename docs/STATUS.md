@@ -1536,6 +1536,42 @@ downloaded one could not be traced to a commit.
   itself could not be run here**: GitHub Actions is not available, so
   the YAML change is unverified by inspection only.
 
+## One BOM per change, not one per table (2026-12-17)
+
+The user, after the sidebar fix: "performance on a page with a bom is
+still not good". The sidebar cache only covered
+`Session::effective_bom`; the render path and the bounds path each
+built their own BOM, so a page with BOM tables grouped every part of
+the board once per table per frame, and the canvas did it again for
+every item's bounds.
+
+- `kdraft_render::page::BomSnapshot` holds a BOM with the inputs it was
+  built from: the board by content hash, the schematic BOM by identity,
+  and the mapping and grouping. `SheetContext` and `BoundsCtx` carry
+  one; `bom_for` and the bounds arm use it when it `fits` and build
+  their own when it does not, so the renderer still works without a
+  session and a stale snapshot is never drawn.
+- The session's cache is now that snapshot, so the sidebar, the canvas
+  and every page read one BOM. A board reload invalidates it (the hash
+  changes), as does anything that changes the mapping, the grouping or
+  a table's filter; the export path refreshes it when the schematic BOM
+  arrives late.
+- Measured on a synthetic 420-footprint, 40-field board (kdraft's own,
+  release build): a BOM page renders in 0.83 ms instead of 8.79 ms,
+  `item_bounds` on a BOM table costs 0.34 ms instead of 4.07 ms, and
+  `effective_bom` is a lookup.
+- What is left: `bom_table_for` (0.47 ms) and `table::layout`
+  (about 0.5 ms) now dominate, and `Face::glyphs` allocates per
+  character inside the latter. Not worth caching glyph advances yet --
+  a whole page of items re-renders in 0.83 ms, which is 5 % of a frame
+  -- and a font cache touches every text in the editor.
+- The editor's live display list is still keyed on the document
+  revision, so a drag re-renders every item of the page each frame.
+  That is 0.83 ms now rather than 9 ms, so it was left alone: a
+  per-item cache would have to know that a linked view's drawing
+  depends on the item it follows, which is where that cache would go
+  wrong quietly.
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and

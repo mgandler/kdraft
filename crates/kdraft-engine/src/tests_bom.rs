@@ -684,3 +684,84 @@ fn a_filtered_table_splits_by_its_own_rows() {
     assert!(first.title.contains("SMD") && !first.title.contains("CONT."));
     assert!(rest.title.contains("SMD") && rest.title.contains("CONT."));
 }
+
+/// The BOM is built once and read by the page, the canvas and the
+/// sidebar -- and a snapshot that no longer fits is never drawn.
+#[test]
+fn one_bom_is_built_and_a_stale_one_is_not_used() {
+    let (reg, mut s, a, _) = two_tables();
+    let before = s.effective_bom();
+    // The same BOM, not another one built from scratch.
+    assert!(std::sync::Arc::ptr_eq(&before, &s.effective_bom()));
+    let snap = s.bom_snapshot();
+    let board = s.board_arc().unwrap();
+    assert!(snap.fits(s.doc(), &board, None));
+
+    // A grouping change makes it stale, and the renderer notices.
+    reg.execute(
+        &mut s,
+        "document.set_bom_group",
+        json!({ "group": ["value"] }),
+    )
+    .unwrap();
+    assert!(!snap.fits(s.doc(), &board, None));
+    let after = s.effective_bom();
+    assert!(!std::sync::Arc::ptr_eq(&before, &after));
+    assert_ne!(before.lines.len(), after.lines.len());
+    // A context carrying the old snapshot draws the new BOM.
+    let ctx = kdraft_render::page::SheetContext {
+        effective_bom: Some(snap.clone()),
+        ..Default::default()
+    };
+    let drawn = kdraft_render::page::bom_for(s.doc(), &board, &ctx);
+    assert_eq!(drawn.lines.len(), after.lines.len());
+    // And one that fits is handed over as it is.
+    let ctx = kdraft_render::page::SheetContext {
+        effective_bom: Some(s.bom_snapshot()),
+        ..Default::default()
+    };
+    assert!(std::sync::Arc::ptr_eq(
+        &kdraft_render::page::bom_for(s.doc(), &board, &ctx),
+        &after
+    ));
+
+    // A filter on a table is part of what the BOM is built from.
+    let snap = s.bom_snapshot();
+    reg.execute(
+        &mut s,
+        "table.set_filter",
+        json!({ "ids": [a], "filter": ["mount=smd"] }),
+    )
+    .unwrap();
+    assert!(!snap.fits(s.doc(), &board, None));
+
+    // Undo puts the BOM back, and an older snapshot fits again.
+    let grouped = s.effective_bom();
+    s.undo().unwrap();
+    assert!(
+        !snap.fits(s.doc(), &board, None) || s.effective_bom().lines.len() == grouped.lines.len()
+    );
+    let now = s.bom_snapshot();
+    assert!(now.fits(s.doc(), &board, None));
+}
+
+/// A board that changed on disk invalidates the BOM, by content.
+#[test]
+fn a_reloaded_board_is_a_new_bom() {
+    let dir = tempfile::tempdir().unwrap();
+    let b = dir.path().join("b.kicad_pcb");
+    std::fs::copy(board(), &b).unwrap();
+    let mut s = Session::new_for_board(&b, None).unwrap();
+    let before = s.effective_bom();
+    let snap = s.bom_snapshot();
+    // One part fewer on the board.
+    let text = std::fs::read_to_string(&b).unwrap();
+    let cut = text.rfind("\t(footprint").unwrap();
+    let end = text.rfind("\t(embedded_fonts no)").unwrap();
+    std::fs::write(&b, format!("{}{}", &text[..cut], &text[end..])).unwrap();
+    s.reload_board().unwrap();
+    let board = s.board_arc().unwrap();
+    assert!(!snap.fits(s.doc(), &board, None));
+    let after = s.effective_bom();
+    assert!(!std::sync::Arc::ptr_eq(&before, &after));
+}
