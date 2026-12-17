@@ -1,0 +1,11 @@
+[package]
+name = "kdraft-version"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "What this build of kdraft calls itself"
+build = "build.rs"
+
+[dependencies]

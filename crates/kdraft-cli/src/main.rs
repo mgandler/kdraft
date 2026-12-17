@@ -14,7 +14,7 @@ use kdraft_board::Board;
 
 /// Fabrication and assembly drawings for KiCad boards.
 #[derive(Parser)]
-#[command(name = "kdraft", version, about)]
+#[command(name = "kdraft", version = kdraft_version::long(), about)]
 struct Cli {
     /// Settings file (default: KDRAFT_SETTINGS, else the user's config
     /// folder: %APPDATA%\kdraft\settings.json on Windows).

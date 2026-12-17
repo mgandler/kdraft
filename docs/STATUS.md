@@ -1504,6 +1504,38 @@ outgrew its page in the editor could only be split by hand-editing the
   continuation page reads "BILL OF MATERIALS (FROM PCB) (CONT.)" with
   the item numbers carrying on.
 
+## A build says which build it is (2026-12-17)
+
+Asked for by the user ("change build job for github to use release tag
+in about info in the app"). Every build so far said "version 0.1.0",
+including the development build that is replaced on every push, so a
+downloaded one could not be traced to a commit.
+
+- New crate `kdraft-version` (one file and a `build.rs` that only sets
+  `cargo:rerun-if-env-changed=` for the four variables). The string is
+  composed in `lib.rs` from `option_env!`, so the rule is readable and
+  tested: `0.2.0` from a tag, `0.1.0 dev 1a2b3c4 (2026-12-17)` for a
+  development build, `0.1.0 (built from source)` otherwise. No git, no
+  repository needed: a source tarball builds and says so.
+- Read by the editor's About box and `kdraft --version` only, so the
+  two cannot disagree. A test walks the manifests and fails if any
+  other crate starts depending on it, because a per-build string in a
+  title block would change every page on every push and make the golden
+  page tests differ per build. Title blocks, the PDF creator field and
+  the S1 report keep `CARGO_PKG_VERSION`.
+- `release.yml` translates its own variables (`GITHUB_REF_NAME`,
+  `GITHUB_SHA`, one date per run) into `KDRAFT_*` for the release build
+  step, and the smoke test now asserts that `kdraft --version` is
+  exactly what that build should say, so a broken string fails the run
+  instead of shipping. The tag-matches-Cargo.toml check is unchanged;
+  `ci.yml` is untouched.
+- Verified here: built with the variables set and unset, `--version`
+  gives the three shapes and changes when a variable changes (nothing
+  stale is cached), and the About box was looked at in a headless
+  screenshot for the development and the source build. **The workflow
+  itself could not be run here**: GitHub Actions is not available, so
+  the YAML change is unverified by inspection only.
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and

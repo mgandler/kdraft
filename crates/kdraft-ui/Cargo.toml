@@ -29,6 +29,7 @@ wgpu = ["eframe/wgpu"]
 kdraft-board.workspace = true
 kdraft-doc.workspace = true
 kdraft-engine.workspace = true
+kdraft-version.workspace = true
 kdraft-render.workspace = true
 kdraft-source.workspace = true
 kdraft-plot.workspace = true

@@ -1864,6 +1864,10 @@ impl App {
                 self.show_shortcuts = true;
                 return true;
             }
+            "about" => {
+                self.show_about = true;
+                return true;
+            }
             "net_groups" => {
                 self.net_groups = Some(crate::ui_nets::NetGroupsDialog::default());
                 return true;

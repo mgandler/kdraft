@@ -1957,6 +1957,7 @@ dependencies = [
  "kdraft-sexpr",
  "kdraft-sheet",
  "kdraft-source",
+ "kdraft-version",
  "serde",
  "serde_json",
  "tempfile",
@@ -2117,11 +2118,16 @@ dependencies = [
  "kdraft-render",
  "kdraft-sheet",
  "kdraft-source",
+ "kdraft-version",
  "rfd",
  "serde_json",
  "tempfile",
  "tiny-skia",
 ]
+
+[[package]]
+name = "kdraft-version"
+version = "0.1.0"
 
 [[package]]
 name = "khronos-egl"

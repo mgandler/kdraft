@@ -38,6 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      date: ${{ steps.version.outputs.date }}
     steps:
       - uses: actions/checkout@v7
       - name: Version
@@ -56,6 +57,9 @@ jobs:
             exit 1
           fi
           echo "version=$workspace" >> "$GITHUB_OUTPUT"
+          # One date for every platform of this run, so that all the
+          # files of a build say the same thing.
+          echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
 
   build:
     name: ${{ matrix.name }}
@@ -93,7 +97,17 @@ jobs:
         with:
           key: release
 
+      # What the programs call themselves (crates/kdraft-version): the
+      # released version from a tag, else the version with the commit, so
+      # a development build can be told from any other. Only this step
+      # needs them: cargo-packager takes the binaries from target/release
+      # (Packager.toml, binaries-dir) and does not build again.
       - name: Build
+        env:
+          KDRAFT_VERSION: ${{ needs.prepare.outputs.version }}
+          KDRAFT_COMMIT: ${{ github.sha }}
+          KDRAFT_BUILD_DATE: ${{ needs.prepare.outputs.date }}
+          KDRAFT_RELEASE: ${{ github.ref_type == 'tag' && '1' || '0' }}
         run: cargo build --release --locked -p kdraft-ui -p kdraft-cli
 
       # Both programs have to run on this system before anything is
@@ -103,7 +117,18 @@ jobs:
         run: |
           mkdir -p target/smoke
           bin=target/release
-          "$bin/kdraft" --version
+          # The build has to say what it is, or it is not shipped.
+          said=$("$bin/kdraft" --version)
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            want="kdraft $VERSION"
+          else
+            want="kdraft $VERSION dev ${GITHUB_SHA:0:7} (${{ needs.prepare.outputs.date }})"
+          fi
+          echo "$said"
+          if [ "$said" != "$want" ]; then
+            echo "::error::kdraft --version says \"$said\", expected \"$want\""
+            exit 1
+          fi
           "$bin/kdraft" --settings target/smoke/settings.json doc new fixtures/kicad10-minimal.kicad_pcb -o target/smoke/demo.kdraft --force
           "$bin/kdraft" --settings target/smoke/settings.json export target/smoke/demo.kdraft -o target/smoke/demo.pdf --no-kicad-cli
           "$bin/kdraft-gui" --settings target/smoke/settings.json --screenshot target/smoke/editor.png --size 900x600 target/smoke/demo.kdraft

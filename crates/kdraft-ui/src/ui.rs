@@ -959,7 +959,9 @@ impl App {
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
                 ui.label(egui::RichText::new("kdraft").font(text::title()));
-                ui.label(format!("version {}", env!("CARGO_PKG_VERSION")));
+                // What this build is, exactly: a released version, or a
+                // development build with the commit it came from.
+                ui.label(format!("version {}", kdraft_version::long()));
                 ui.label(S::ABOUT);
             });
         self.show_about = open;

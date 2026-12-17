@@ -205,6 +205,14 @@ Each contains the editor (`kdraft-gui`) and the command-line tool
 (`kdraft`); `SHA256SUMS.txt` holds the checksums. KiCad is not included,
 see Requirements.
 
+**Which build is this?** Help > About in the editor, or `kdraft
+--version`. A release says its version (`0.2.0`); a development build
+says the version, the commit it was built from and the day
+(`0.1.0 dev 1a2b3c4 (2026-12-17)`), so a downloaded build can be traced
+to a commit; a build made from the source says
+`0.1.0 (built from source)`. Drawings carry the plain version and never
+the commit.
+
 The installers are not code-signed. Windows SmartScreen shows "Windows
 protected your PC": choose More info, then Run anyway. macOS refuses the
 first start: open System Settings > Privacy & Security and choose Open
@@ -370,6 +378,7 @@ The application icon is drawn by `scripts/make-icons.py`.
 | `kdraft-engine` | Session, commands with undo, snapping, checks |
 | `kdraft-ui` | The editor `kdraft-gui` (egui) |
 | `kdraft-cli` | The command-line tool `kdraft` |
+| `kdraft-version` | What this build calls itself (About, `--version`) |
 
 ## Licence
 

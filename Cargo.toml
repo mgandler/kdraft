@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/kdraft-version",
     "crates/kdraft-sexpr",
     "crates/kdraft-board",
     "crates/kdraft-odb",
@@ -24,6 +25,7 @@ publish = false
 license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
+kdraft-version = { path = "crates/kdraft-version" }
 kdraft-sexpr = { path = "crates/kdraft-sexpr" }
 kdraft-board = { path = "crates/kdraft-board" }
 kdraft-odb = { path = "crates/kdraft-odb" }

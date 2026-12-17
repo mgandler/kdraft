@@ -26,6 +26,7 @@ kdraft-sheet.workspace = true
 kdraft-plot.workspace = true
 kdraft-render.workspace = true
 kdraft-engine.workspace = true
+kdraft-version.workspace = true
 clap.workspace = true
 anyhow.workspace = true
 serde.workspace = true
