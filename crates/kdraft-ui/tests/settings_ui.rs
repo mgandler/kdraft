@@ -175,6 +175,17 @@ fn settings_page_custom_kicad_cli_and_theme_import() {
         h.state().prefs,
         Some(kdraft_ui::ui_prefs::PrefsSection::Kicad)
     );
+    // kicad-cli found and working, but a plot run that gave nothing: the
+    // views fall back to the board model, so the status bar says so
+    // instead of looking healthy (reported by a user who had kicad-cli
+    // in use and the NATIVE PREVIEW note on the page all the same).
+    h.state_mut().plots_failed = Some("kicad-cli export failed: boom".into());
+    h.state_mut().plots = None;
+    h.run_steps(2);
+    let st = h.state().kicad_status();
+    assert!(st.contains("plots failed (native preview)"), "{st}");
+    h.state_mut().plots_failed = None;
+    h.run_steps(2);
     // A custom kicad-cli through the typed-path prompt.
     h.get_by_label("Browse…").click();
     h.run_steps(3);

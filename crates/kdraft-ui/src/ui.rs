@@ -530,9 +530,11 @@ impl App {
                 r.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::Role::Button, true, S::KICAD_STATUS)
                 });
-                if r.on_hover_text("kicad-cli in use; click for Settings > KiCad")
-                    .clicked()
-                {
+                let hint = match &self.plots_failed {
+                    Some(why) => format!("{why}\nClick for Settings > KiCad"),
+                    None => "kicad-cli in use; click for Settings > KiCad".to_string(),
+                };
+                if r.on_hover_text(hint).clicked() {
                     self.open_prefs(crate::ui_prefs::PrefsSection::Kicad);
                 }
                 ui.label(small(self.board_status()));

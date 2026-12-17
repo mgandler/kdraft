@@ -183,6 +183,9 @@ pub struct App {
     pub plots_gen: u64,
     plots_for: Option<PlotsFor>,
     pub plots_running: bool,
+    /// Why the last plot run produced nothing, if it did: kicad-cli was
+    /// there and ran, but the views are drawn natively all the same.
+    pub plots_failed: Option<String>,
     sheet_gen: u64,
     last_zoom_change: Instant,
     pub pixels_per_point: f64,
@@ -498,6 +501,7 @@ impl App {
             plots_gen: 0,
             plots_for: None,
             plots_running: false,
+            plots_failed: None,
             renders_board: None,
             renders_running: Default::default(),
             sheet_gen: 0,
@@ -1077,10 +1081,23 @@ impl App {
                     self.plots_running = false;
                     let current = self.s.board().map(|b| b.hash.0);
                     if current == Some(board_hash) {
-                        for n in notes
+                        let notes: Vec<String> = notes
                             .into_iter()
                             .filter(|n| !n.starts_with("plot transform fitted"))
-                        {
+                            .collect();
+                        // No plots although kicad-cli ran: the views fall
+                        // back to the board model and say so on the page,
+                        // so the status bar must not look healthy.
+                        self.plots_failed = plots
+                            .is_none()
+                            .then(|| notes.first().cloned())
+                            .flatten()
+                            .or_else(|| {
+                                plots
+                                    .is_none()
+                                    .then(|| "kicad-cli gave no plots".to_string())
+                            });
+                        for n in notes {
                             self.warn(n);
                         }
                         self.plots = plots;
@@ -1610,6 +1627,8 @@ impl App {
                     ", plotting"
                 } else if self.plots.is_some() {
                     ", plots ready"
+                } else if self.plots_failed.is_some() {
+                    ", plots failed (native preview)"
                 } else {
                     ""
                 };

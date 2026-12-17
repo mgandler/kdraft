@@ -1286,6 +1286,15 @@ still untested because kdraft never writes embedded files.
   `the_start_screen_card_holds_its_recent_files` asserts the content lies
   inside the card.
 
+## A plot that gives nothing now shows (2026-12-17)
+
+- Reported by the user: kicad-cli found and tested, and the views still
+  drew the NATIVE PREVIEW note. A plot run that produces nothing (export
+  failed, no transform fitted, fit too poor) has always warned, but the
+  status bar read "kicad-cli 10.0.8 (settings)" as if all were well. It
+  now reads ", plots failed (native preview)" and names the reason on
+  hover. The reason for that board is not known yet.
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and
