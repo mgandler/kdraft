@@ -159,6 +159,12 @@ pub struct App {
     pub banner: Option<String>,
     pub prompt: Option<(Prompt, String)>,
     pub busy_open: bool,
+    /// The start screen's card and the content laid out inside it: the
+    /// content has to fit, however many recent files there are.
+    pub start_card: egui::Rect,
+    pub start_content: egui::Rect,
+    /// Recent files the card showed last frame.
+    pub start_rows: usize,
     pub(crate) render: Worker<RasterJob, RasterOut>,
     pub(crate) io: Worker<IoJob, IoOut>,
     pub(crate) cli: Worker<CliJob, CliOut>,
@@ -471,6 +477,9 @@ impl App {
             banner: None,
             prompt: None,
             busy_open: false,
+            start_card: egui::Rect::NOTHING,
+            start_content: egui::Rect::NOTHING,
+            start_rows: 0,
             render: Worker::new("kdraft-render", 1, jobs::run_raster_image, Arc::clone(&w)),
             io: Worker::new("kdraft-io", 1, jobs::run_io, Arc::clone(&w)),
             cli,

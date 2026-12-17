@@ -726,7 +726,28 @@ impl App {
         let t = self.tokens();
         let rect = ui.max_rect();
         ui.painter().rect_filled(rect, 0.0, t.canvas);
-        let card = Rect::from_center_size(rect.center(), Vec2::new(520.0, 380.0));
+        // The card holds as many recent files as there is room for: it
+        // grows with them and stops at the window.
+        const PAD: f32 = 32.0;
+        const ROW: f32 = 34.0;
+        let head = if self.start_card == Rect::NOTHING {
+            200.0 // until the content has been laid out once
+        } else {
+            self.start_content.height() - self.start_rows as f32 * ROW
+        };
+        let room = rect.height() - 24.0;
+        let fits = ((room - 2.0 * PAD - head) / ROW).floor().max(0.0) as usize;
+        let rows = self
+            .settings
+            .recent
+            .len()
+            .min(crate::settings::MAX_RECENT)
+            .min(fits);
+        let card = Rect::from_center_size(
+            rect.center(),
+            Vec2::new(520.0, (head + rows as f32 * ROW + 2.0 * PAD).min(room)),
+        );
+        self.start_card = card;
         ui.painter().rect(
             card,
             CornerRadius::same(10),
@@ -770,7 +791,8 @@ impl App {
             ui.label(egui::RichText::new(S::NO_RECENT).color(t.text_tertiary));
         }
         let mut open = None;
-        for p in recent.iter().take(7) {
+        self.start_rows = rows;
+        for p in recent.iter().take(rows) {
             let name = p
                 .file_name()
                 .map(|f| f.to_string_lossy().into_owned())
@@ -825,6 +847,13 @@ impl App {
                 ui.label(egui::RichText::new(S::OPENING).color(t.text_secondary));
             });
         }
+        // What the head actually took is known only now; the next frame
+        // sizes the card by it.
+        let content = ui.min_rect();
+        if (content.height() - self.start_content.height()).abs() > 0.5 {
+            ui.ctx().request_repaint();
+        }
+        self.start_content = content;
     }
 
     // ------------------------------------------------------------ windows

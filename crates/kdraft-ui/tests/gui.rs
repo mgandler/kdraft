@@ -1034,3 +1034,40 @@ fn a_page_before_the_last_is_deleted_from_its_menu() {
         assert_eq!(h.state().page_entries.len(), want.len());
     }
 }
+
+/// The start screen's card holds its content: with many recent files it
+/// grows, and in a window too short for them it shows fewer instead of
+/// drawing them past its edge (reported by the user as "overflow").
+#[test]
+fn the_start_screen_card_holds_its_recent_files() {
+    let recent: Vec<std::path::PathBuf> = (1..=kdraft_ui::settings::MAX_RECENT)
+        .map(|i| std::path::PathBuf::from(format!("/tmp/drawing-{i}.kdraft")))
+        .collect();
+    let start = |h: &mut Harness<'static, App>| {
+        h.state_mut().settings.recent = recent.clone();
+        h.run_steps(4);
+        let a = h.state();
+        assert!(
+            a.start_card.contains_rect(a.start_content),
+            "content {:?} is not inside the card {:?}",
+            a.start_content,
+            a.start_card
+        );
+        (a.start_rows, a.start_card.height())
+    };
+    // A tall window: all of them.
+    let mut h = harness(Session::empty().unwrap());
+    let (rows, tall) = start(&mut h);
+    assert_eq!(rows, kdraft_ui::settings::MAX_RECENT);
+
+    // A short one: fewer rows and a shorter card, and still no overflow.
+    let ctx = egui::Context::default();
+    let app = App::new(&ctx, Session::empty().unwrap(), false);
+    let mut h = Harness::builder()
+        .with_size(egui::Vec2::new(900.0, 420.0))
+        .with_context_setup(kdraft_ui::app::install_fonts)
+        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
+    let (few, short) = start(&mut h);
+    assert!(few > 0 && few < rows, "{few} of {rows}");
+    assert!(short < tall);
+}

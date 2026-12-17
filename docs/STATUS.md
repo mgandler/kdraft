@@ -1276,6 +1276,16 @@ worksheet without a project file, and the page draws on it. So the format
 notes above are confirmed from the other side for reading; writing is
 still untested because kdraft never writes embedded files.
 
+## The start screen's card holds its recent files (2026-12-17)
+
+- Reported by the user ("overflow"): the card was a fixed 520 x 380, but
+  up to seven recent files were drawn in it, so the last ones crossed its
+  lower edge. The card now grows with its content and stops at the
+  window, and only as many files as fit are listed (all ten in a tall
+  window, three at 900 x 420). Test:
+  `the_start_screen_card_holds_its_recent_files` asserts the content lies
+  inside the card.
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and
