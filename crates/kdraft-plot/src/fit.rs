@@ -126,6 +126,11 @@ impl PointIndex {
         ((p.x / cell).floor() as i64, (p.y / cell).floor() as i64)
     }
 
+    /// Every point in the index, in no particular order.
+    pub fn points(&self) -> impl Iterator<Item = Point> + '_ {
+        self.cells.values().flatten().copied()
+    }
+
     pub fn len(&self) -> usize {
         self.len
     }
@@ -404,6 +409,61 @@ impl Fit {
 /// Fits the transform: bounding-box estimate for each of the four axis
 /// sign combinations, refined on the reference points; the combination
 /// with the most points within 0.05 mm (then lowest RMS) wins.
+/// Reference points used for voting: a spread of at most this many, so
+/// that the vote costs little on a board with thousands of pads.
+const VOTE_REFS: usize = 24;
+
+/// Offsets that put references onto plotted points. The board's bounding
+/// box and the plot's disagree whenever the plotted layer carries more
+/// than the board outline — a dimension or a note on Edge.Cuts is
+/// common — and then the scale and offset taken from the two boxes are
+/// both wrong. kicad-cli writes SVG in board millimetres, so the scale
+/// is worth trying as 1 whatever the boxes say; the offset is then the
+/// one that most references agree on, which does not care what else the
+/// layer carries.
+fn voted(
+    refs: &[RefPoint],
+    index: &PointIndex,
+    scale: f64,
+    sxs: f64,
+    sys: f64,
+) -> Option<PlotTransform> {
+    if refs.is_empty() || index.is_empty() {
+        return None;
+    }
+    let step = (refs.len() / VOTE_REFS).max(1);
+    let used: Vec<&RefPoint> = refs.iter().step_by(step).take(VOTE_REFS).collect();
+    // A bucket of a tenth of a millimetre: wide enough that the same
+    // offset lands in one bucket, narrow enough not to mix two.
+    let bucket = 0.1 * scale;
+    let mut votes: HashMap<(i64, i64), (usize, f64, f64)> = HashMap::new();
+    for r in &used {
+        for c in index.points() {
+            let (ox, oy) = (c.x - sxs * scale * r.at.x, c.y - sys * scale * r.at.y);
+            if !(ox.is_finite() && oy.is_finite()) {
+                continue;
+            }
+            let e = votes
+                .entry(((ox / bucket).round() as i64, (oy / bucket).round() as i64))
+                .or_default();
+            e.0 += 1;
+            e.1 += ox;
+            e.2 += oy;
+        }
+    }
+    let (_, (n, sx, sy)) = votes.into_iter().max_by_key(|(_, (n, _, _))| *n)?;
+    // Two references agreeing is chance; three is a transform.
+    if n < 3 {
+        return None;
+    }
+    Some(PlotTransform {
+        sx: sxs * scale,
+        ox: sx / n as f64,
+        sy: sys * scale,
+        oy: sy / n as f64,
+    })
+}
+
 pub fn fit(
     board_box: &BBox,
     svg_box: &BBox,
@@ -412,23 +472,34 @@ pub fn fit(
     method: &str,
 ) -> Option<Fit> {
     let mut trials = Vec::new();
+    let bbox_scale = fit_bbox(board_box, svg_box, 1.0, 1.0).map(|t| t.scale());
     for (sxs, sys) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
-        let Some(t0) = fit_bbox(board_box, svg_box, sxs, sys) else {
-            continue;
-        };
-        let t = refine(&t0, refs, index);
-        let r = residuals(&t, refs, index);
-        trials.push((
-            t0,
-            SignTrial {
-                sign_x: sxs,
-                sign_y: sys,
-                transform: t,
-                within_0_05: r.within_0_05,
-                rms_mm: r.rms_mm,
-            },
-            r,
-        ));
+        let mut starts: Vec<PlotTransform> = Vec::new();
+        if let Some(t0) = fit_bbox(board_box, svg_box, sxs, sys) {
+            starts.push(t0);
+        }
+        // Scales to vote on: millimetres, and what the boxes suggest.
+        for s in [Some(1.0), bbox_scale.filter(|s| (s - 1.0).abs() > 1e-6)]
+            .into_iter()
+            .flatten()
+        {
+            starts.extend(voted(refs, index, s, sxs, sys));
+        }
+        for t0 in starts {
+            let t = refine(&t0, refs, index);
+            let r = residuals(&t, refs, index);
+            trials.push((
+                t0,
+                SignTrial {
+                    sign_x: sxs,
+                    sign_y: sys,
+                    transform: t,
+                    within_0_05: r.within_0_05,
+                    rms_mm: r.rms_mm,
+                },
+                r,
+            ));
+        }
     }
     let best = trials
         .iter()
@@ -656,5 +727,56 @@ mod tests {
         let d = box_deviation(&t, &board, &svg).unwrap();
         assert!((d.left - 0.1).abs() < 1e-12 && (d.bottom - 0.1).abs() < 1e-12);
         assert!(d.spread() < 1e-12);
+    }
+}
+
+#[cfg(test)]
+mod fit_extra_tests {
+    use super::*;
+
+    fn fixture(name: &str) -> std::path::PathBuf {
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures")
+            .join(name)
+    }
+
+    /// A board whose Edge.Cuts layer carries more than the outline (a
+    /// user had a dimension on it): the plotted layer then reaches well
+    /// past the board, the two bounding boxes no longer describe the same
+    /// thing, and the fit from them was poor enough that every view fell
+    /// back to the board model. The offset vote fits it all the same.
+    #[test]
+    fn a_dimension_on_edge_cuts_does_not_spoil_the_fit() {
+        let board = Board::load(fixture("kicad9-minimal.kicad_pcb")).unwrap();
+        let text = std::fs::read_to_string(fixture("kicad-cli-svg/Edge_Cuts-mode0.svg")).unwrap();
+        let clean = crate::svg::parse(&text).unwrap();
+        let good = fit_board(&board, &clean, None).unwrap();
+        assert!(good.is_good(), "{:?}", good.residuals);
+
+        // The same plot with a dimension drawn beside the board: two
+        // extension lines, the measured line and its arrow heads, 20 mm
+        // to the left of the outline and below it.
+        let extra = r#"<path d="M-20.0000 -5.0000 L-20.0000 35.0000" />
+<path d="M-18.0000 36.0000 L60.0000 36.0000" />
+<path d="M-18.0000 35.0000 L-16.0000 36.5000 L-18.0000 38.0000 Z" />
+<path d="M60.0000 35.0000 L58.0000 36.5000 L60.0000 38.0000 Z" />
+"#;
+        let with_dim = crate::svg::parse(&text.replace("<circle", &format!("{extra}<circle")))
+            .expect("svg with the dimension");
+        assert!(
+            with_dim.content_bbox().unwrap().width() > clean.content_bbox().unwrap().width(),
+            "the dimension must widen the plot"
+        );
+        let f = fit_board(&board, &with_dim, None).unwrap();
+        assert!(f.is_good(), "fit {:?} from {:?}", f.residuals, f.method);
+        // And it is the same transform as without the dimension.
+        let (a, b) = (good.transform, f.transform);
+        assert!(
+            (a.sx - b.sx).abs() < 1e-6
+                && (a.sy - b.sy).abs() < 1e-6
+                && (a.ox - b.ox).abs() < 1e-3
+                && (a.oy - b.oy).abs() < 1e-3,
+            "{a:?} vs {b:?}"
+        );
     }
 }
