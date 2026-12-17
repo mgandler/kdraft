@@ -704,10 +704,17 @@ impl App {
 
     /// Runs an engine command and reports errors in the message area.
     pub fn cmd(&mut self, name: &str, args: Value) -> bool {
+        let setups = self.s.bom_setups_rev;
         match self.reg.execute(&mut self.s, name, args) {
             Ok(o) => {
                 for m in o.messages {
                     self.info(m);
+                }
+                // A BOM template was saved, renamed or deleted: keep it.
+                if self.s.bom_setups_rev != setups {
+                    self.user.set_bom_setups(&self.s.bom_setups);
+                    self.shared_dirty = true;
+                    self.save_settings_soon();
                 }
                 true
             }
@@ -1703,6 +1710,7 @@ impl App {
         let k = self.user.kicad();
         kdraft_engine::pipeline::set_cache_root(k.cache_dir.clone());
         self.s.defaults = self.user.documents();
+        self.s.bom_setups = self.user.bom_setups();
         self.kicad = KicadState::Searching;
         self.cli.submit(
             "discover",
@@ -1790,7 +1798,7 @@ impl App {
     }
 
     fn shared_sections(&self) -> serde_json::Map<String, serde_json::Value> {
-        ["kicad", "documents", "palettes"]
+        ["kicad", "documents", "palettes", "bom_setups"]
             .iter()
             .filter_map(|k| self.user.get(k).map(|v| (k.to_string(), v.clone())))
             .collect()

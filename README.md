@@ -107,6 +107,14 @@ by a person; `docs/PLAN.md` holds the architecture and the roadmap.
 - **Tables.** Drill table (grouped like KiCad's drill files), layer stack,
   bill of materials from the schematic (`kicad-cli sch export bom`) or,
   without a schematic, from the board.
+- **The BOM is yours to shape.** Every part field a board carries (a
+  KiCad footprint's properties, an ODB++ job's PRP records) can fill the
+  VALUE or FOOTPRINT column, become a column of its own under a heading
+  you choose, or group the lines; a table can show a part of the BOM
+  (`mount=smd`, `dnp=no`), so SMD and through-hole parts can sit in two
+  tables on one page with one item number per part across both; and a
+  whole setup can be saved as a named template and used in the next
+  document. See `docs/BOM.md`.
 - **Annotations.** Linear, ordinate, radius and diameter dimensions with
   tolerances, attached to board features, so they follow the view when it
   moves or the board changes;

@@ -117,19 +117,29 @@ pub fn item_bounds(item: &Item, ctx: &BoundsCtx<'_>) -> Option<BBox> {
                 // The PCB-derived BOM (the schematic one is only known at
                 // export time).
                 (Some(b), TableKind::Bom) => {
+                    let map = ctx.doc.map(kdraft_doc::bom_mapping).unwrap_or_default();
                     let bom = match ctx.bom {
-                        Some(x) => x.clone(),
-                        None => kdraft_board::bom::from_board(b),
+                        Some(x) => {
+                            let mut x = x.clone();
+                            kdraft_board::bom::apply_mapping(&mut x, &map);
+                            kdraft_board::bom::add_board_attrs(&mut x, b);
+                            x
+                        }
+                        None => kdraft_board::bom::from_board_with(b, &map),
                     };
                     let nums = kdraft_board::bom::number_lines(&bom.lines, &Default::default());
-                    let keys: Vec<String> = if t.columns.is_empty() {
-                        table::bom_default_columns(&bom)
-                    } else {
-                        t.columns.clone()
-                    };
+                    let default = kdraft_doc::Document::new("");
+                    let doc = ctx.doc.unwrap_or(&default);
+                    let cols = table::bom_columns_of(t, doc, &bom);
                     let style = TableStyle::from_style(&item.effective_style(ctx.styles));
                     let (_, bx) = table::layout(
-                        &table::bom_table(&bom, &nums, t.rows).select(&keys),
+                        &table::bom_table_for(
+                            &bom,
+                            &nums,
+                            t.rows,
+                            &cols,
+                            table::bom_filter_of(t, doc),
+                        ),
                         t.at,
                         style,
                         ctx.fonts,
@@ -140,7 +150,7 @@ pub fn item_bounds(item: &Item, ctx: &BoundsCtx<'_>) -> Option<BBox> {
                 _ => return Some(BBox::from_point(t.at)),
             };
             let style = TableStyle::from_style(&item.effective_style(ctx.styles));
-            let (_, b) = table::layout(&data.select(&t.columns), t.at, style, ctx.fonts);
+            let (_, b) = table::layout(&data.select_cols(&t.columns), t.at, style, ctx.fonts);
             Some(b)
         }
         Item::Graphic(g) => match &g.shape {
@@ -426,6 +436,7 @@ mod tests {
         assert_eq!(b.min, Point::new(10.0, 18.0));
         assert!(b.width() > 2.0 && b.width() < 6.0);
         let tab = Item::Table(Table {
+            filter: Vec::new(),
             id: Id("x".into()),
             kind: TableKind::Drill,
             at: Point::new(5.0, 5.0),

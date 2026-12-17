@@ -41,6 +41,10 @@ pub struct Document {
     pub version: u32,
     pub source: Source,
     pub styles: Styles,
+    /// How this document's BOM is built and shown: the field mapping,
+    /// the grouping and the default columns, with the name of the
+    /// template it came from. Default (nothing written): kdraft decides.
+    pub bom: BomSetup,
     /// Document-wide drawing sheet override: a `.kicad_wks` path relative to
     /// the document folder, or `default` for KiCad's default sheet. `None`
     /// falls back to the project's sheet, then the default.
@@ -656,13 +660,93 @@ impl View {
     }
 }
 
+/// A BOM setup: which field feeds which built-in column, what the lines
+/// are grouped by, and the columns shown with their headings. It is what
+/// a BOM template holds, what a document stores, and what the editor
+/// edits. Everything unset means "as kdraft would do it".
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BomSetup {
+    /// Name of the template it came from (for display only; a document's
+    /// setup is its own once edited).
+    pub name: Option<String>,
+    /// Fields feeding the built-in columns, and the grouping.
+    pub mapping: kdraft_board::bom::BomMapping,
+    /// Columns of a BOM table that chooses none itself. Empty: the
+    /// built-in set ([`kdraft_render`'s `BOM_DEFAULT_COLUMNS`]).
+    pub columns: Vec<TableColumn>,
+    /// Conditions a line must pass to be shown (`mount=smd`, `dnp=no`);
+    /// empty: every line. See `kdraft_board::bom::BomCond`.
+    pub filter: Vec<String>,
+}
+
+impl BomSetup {
+    /// Nothing set: kdraft decides everything.
+    pub fn is_default(&self) -> bool {
+        self.mapping.is_default() && self.columns.is_empty() && self.filter.is_empty()
+    }
+
+    /// The same setup under another name (or none).
+    pub fn named(&self, name: Option<&str>) -> BomSetup {
+        BomSetup {
+            name: name.map(str::to_string),
+            ..self.clone()
+        }
+    }
+
+    /// Column keys only.
+    pub fn column_keys(&self) -> Vec<String> {
+        self.columns.iter().map(|c| c.key.clone()).collect()
+    }
+}
+
+/// One column of a table: the key of the data column, and the heading to
+/// draw instead of its own when the user renamed it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableColumn {
+    pub key: String,
+    pub title: Option<String>,
+}
+
+impl TableColumn {
+    pub fn new(key: impl Into<String>) -> TableColumn {
+        TableColumn {
+            key: key.into(),
+            title: None,
+        }
+    }
+
+    /// `key` or `key=HEADING`, as commands and the CLI write it.
+    pub fn parse(s: &str) -> TableColumn {
+        match s.split_once('=') {
+            Some((k, t)) if !k.trim().is_empty() => TableColumn {
+                key: k.trim().to_string(),
+                title: Some(t.trim().to_string()).filter(|t| !t.is_empty()),
+            },
+            _ => TableColumn::new(s.trim()),
+        }
+    }
+
+    /// The text form commands use (`key` or `key=HEADING`).
+    pub fn as_text(&self) -> String {
+        match &self.title {
+            Some(t) => format!("{}={t}", self.key),
+            None => self.key.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Table {
     pub id: Id,
     pub kind: TableKind,
     /// Sheet position of the table's top-left corner.
     pub at: Point,
-    pub columns: Vec<String>,
+    /// Columns shown, in order, with the user's own headings. Empty: the
+    /// document's BOM columns, else the table's own default columns.
+    pub columns: Vec<TableColumn>,
+    /// BOM tables: conditions a line must pass to be shown here
+    /// (`mount=smd`). Empty: the document's filter, else every line.
+    pub filter: Vec<String>,
     pub style: Option<String>,
     /// BOM tables: stable item numbers by group key, so numbers (and the
     /// callouts that show them) survive updates. New groups get the next
@@ -683,6 +767,7 @@ impl Table {
             kind,
             at,
             columns: Vec::new(),
+            filter: Vec::new(),
             style: None,
             bom_items: Vec::new(),
             bom_source: None,

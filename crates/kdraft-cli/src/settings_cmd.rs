@@ -86,6 +86,18 @@ fn save(s: &SettingsFile) -> Result<PathBuf> {
     Ok(p)
 }
 
+/// The user's saved BOM setups ("templates").
+pub fn bom_setups() -> Vec<kdraft_doc::BomSetup> {
+    get().bom_setups()
+}
+
+/// Writes the BOM setups back to the settings file.
+pub fn save_bom_setups(v: &[kdraft_doc::BomSetup]) -> Result<PathBuf> {
+    let mut s = get();
+    s.set_bom_setups(v);
+    save(&s)
+}
+
 pub fn run(cmd: SettingsCommand) -> Result<ExitCode> {
     match cmd {
         SettingsCommand::Path => {

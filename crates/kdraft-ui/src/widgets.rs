@@ -1051,10 +1051,13 @@ pub fn badge(ui: &mut Ui, text: &str, bg: Color32, fg: Color32) {
     let g = ui
         .painter()
         .layout_no_wrap(text.to_string(), text::small(), fg);
-    let (rect, _) =
+    let (rect, r) =
         ui.allocate_exact_size(Vec2::new(g.size().x.max(8.0) + 10.0, 16.0), Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::same(8), bg);
     ui.painter().galley(rect.center() - g.size() / 2.0, g, fg);
+    // The text is painted, so say it for screen readers and tests.
+    let t = text.to_string();
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &t));
 }
 
 #[cfg(test)]

@@ -1343,6 +1343,76 @@ board".
   as Part_Number, Manufacturer, Case); a drill table can show the same
   tool name twice when two drill layers both number their tools from T1.
 
+## A BOM the user shapes: fields, columns, grouping, filters, templates (2026-12-17)
+
+Asked for by the user after the Altium ODB++ work ("make the bom
+configurable. this would be also good for kicad if the part stores
+'Part Number' or 'Manufacturer' column", then "allow custom grouping.
+dont force default columns or allow them to be changed or saved as
+templates for later use", then "maybe add filter feature as well. e.g.
+to hide dnp parts, two tables for smd and tht parts"). Rules, thresholds
+and the stored form: `docs/BOM.md`.
+
+- **A KiCad board's part fields reach the BOM.** The `origin.is_some()`
+  gate that threw away a `.kicad_pcb`'s `(property ...)` entries is
+  gone: KiCad properties and an ODB++ job's PRP/BOM DATA records now
+  become columns the same way. The schematic BOM is still the better
+  source when it is there; this is about the PCB fallback.
+- **Mapping.** `value` and `footprint` can be filled from any field, or
+  pinned to their own text. Automatic fills a column only when it is
+  empty on every part, preferring a field every part carries; when some
+  parts have a value and some do not (more than a quarter missing), it
+  says which field could fill the column instead of filling it.
+- **Grouping.** Any ordered list of `value`, `footprint`, `dnp`,
+  `mount`, `side`, `field:<label>`; empty means one line per part;
+  unset is kdraft's own (`dnp`, `value`, `footprint`), whose keys are
+  the text documents already store. A part whose grouping field is empty
+  stays on a line of its own, so nothing merges by what the board does
+  not say.
+- **Columns** per table, with headings of the user's own, falling back
+  to the document's and then kdraft's starting set; part fields are
+  offered but never shown unasked (the user's own board carries 90 of
+  them).
+- **Filters** per table: AND-only conditions (`mount=smd`, `dnp=no`,
+  `value~100n`, `field:MPN!=`), no `or` by design. A condition the lines
+  are not grouped by adds its key to the grouping, which is said in the
+  command result, marked "by filter" in the inspector and reported as
+  the informational `bom-grouping` finding. Filtering by `item`, `qty`
+  or `refs` is refused, because it would give a wrong quantity.
+- **Item numbers** come from the whole BOM and are shared across
+  filtered tables; when the keys change they are carried over by the
+  references the lines share, never doubled.
+- **Templates** (columns, headings, mapping, grouping, filter) live in
+  the shared settings file beside the layer palettes, so they outlive
+  the document; `kdraft` is the built-in one.
+- One BOM per document, because a document refers to one board — the
+  user confirmed the constraint ("one bom is ok. since in this stage its
+  one pcb per doc"); `kdraft_doc::bom_mapping` carries the reasoning and
+  what to reopen if that ever changes.
+- Reachable three ways: ten new commands (`table.set_columns`,
+  `table.set_filter`, `document.set_bom_field`, `document.set_bom_group`,
+  `document.set_bom_columns`, `document.set_bom_filter`, `bom.*` for
+  templates), the Table section of the inspector, and the `.kdraft`
+  file; all undoable and round-trip tested.
+- Checks: `bom-field`, `bom-grouping`, `bom-filtered-out`,
+  `bom-callout-hidden`, and `bom-overflow` now counts a table's own
+  filtered rows.
+- Verified here on kdraft's own fixture `fixtures/kicad9-bom.kicad_pcb`
+  (exported page: two tables, SMD and through hole, same item numbers,
+  renamed PART NO column, MOUNT column, filtered titles and totals) and
+  by eye in the editor (headless screenshot of the inspector). On the
+  user's own files, counts only: their KiCad board now offers 92 part
+  fields and gives 93 BOM lines from 369 parts; their Altium ODB++ job
+  gives 98 lines and says "302 of 502 parts have no value of their own;
+  the field Part_Number could fill the column", and mapping value to
+  that field regroups it to 126 lines.
+- Not verified: nothing was seen on the user's machine or in the GUI by
+  a person; no schematic BOM was exercised with kicad-cli here (the
+  mapping path for it substitutes cells but does not regroup, by
+  design); page splitting still chunks the unfiltered BOM, so a filtered
+  table that overflows is reported rather than split automatically.
+- No new dependencies.
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and

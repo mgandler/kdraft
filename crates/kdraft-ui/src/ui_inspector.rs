@@ -697,6 +697,7 @@ impl App {
                                 self.cmd("bom.renumber", json!({}));
                             }
                         });
+                        self.bom_sections(ui, t);
                     }
                     if t.kind == kdraft_doc::TableKind::Custom {
                         ui.label(

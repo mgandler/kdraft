@@ -469,6 +469,7 @@ mod tests {
                 ..Default::default()
             },
             styles: Styles::default(),
+            bom: Default::default(),
             sheet: None,
             pages: vec![p, q],
             extra: Vec::new(),

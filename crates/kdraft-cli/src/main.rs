@@ -805,6 +805,9 @@ fn cmd_run(file: &Path, names: &[String], output: Option<&Path>) -> Result<ExitC
     let reg = kdraft_engine::Registry::new();
     let mut s = kdraft_engine::Session::open(file)
         .with_context(|| format!("opening {}", file.display()))?;
+    // BOM templates live in the shared settings file, so bom.* commands
+    // see and change the same ones as the editor.
+    s.bom_setups = crate::settings_cmd::bom_setups();
     if let Some(e) = &s.board_state().error {
         eprintln!("warning: board not loaded ({e}); views use a placeholder size");
     }
@@ -822,6 +825,10 @@ fn cmd_run(file: &Path, names: &[String], output: Option<&Path>) -> Result<ExitC
             "{}",
             serde_json::json!({ "command": name, "outcome": out, "selection": s.selection.to_json() })
         );
+    }
+    if s.bom_setups_rev > 0 {
+        let p = crate::settings_cmd::save_bom_setups(&s.bom_setups)?;
+        println!("BOM templates saved ({})", p.display());
     }
     let changed = s.revision() != start;
     match output {

@@ -336,6 +336,12 @@ pub struct BoardSummary {
     pub drill_layers: usize,
     pub holes: usize,
     pub drill_sizes: usize,
+    /// Part fields the components carry (PRP records and BOM DATA): what
+    /// a BOM column can be filled from or grouped by.
+    pub bom_fields: Vec<String>,
+    /// True when no component carries a value of its own, so a BOM's
+    /// VALUE column is filled from a field (see `kdraft_board::bom`).
+    pub no_component_value: bool,
 }
 
 impl Job {
@@ -434,6 +440,18 @@ impl Job {
                 drill_layers,
                 holes,
                 drill_sizes: sizes.len(),
+                bom_fields: {
+                    let mut f: Vec<String> = Vec::new();
+                    for c in top.iter().chain(&bot) {
+                        for k in c.props.keys().chain(c.bom.iter().map(|(k, _)| k)) {
+                            if !f.contains(k) {
+                                f.push(k.clone());
+                            }
+                        }
+                    }
+                    f
+                },
+                no_component_value: top.iter().chain(&bot).all(|c| c.part.trim().is_empty()),
             });
         }
         let layers = self
@@ -541,6 +559,21 @@ impl Summary {
                 b.packages
             );
             let _ = writeln!(s, "nets:        {}", b.nets);
+            let _ = writeln!(
+                s,
+                "bom fields:  {}",
+                if b.bom_fields.is_empty() {
+                    "none".to_string()
+                } else {
+                    b.bom_fields.join(", ")
+                }
+            );
+            if b.no_component_value {
+                let _ = writeln!(
+                    s,
+                    "             no component carries a value of its own; a BOM's VALUE column is filled from a field"
+                );
+            }
             let _ = writeln!(
                 s,
                 "holes:       {} on {} drill layers; {} tool sizes",

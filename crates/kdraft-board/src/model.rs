@@ -269,6 +269,17 @@ pub enum MountType {
     Unspecified,
 }
 
+impl MountType {
+    /// `smd`, `through_hole` or `unspecified`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MountType::Smd => "smd",
+            MountType::ThroughHole => "through_hole",
+            MountType::Unspecified => "unspecified",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Attributes {
     pub mount: MountType,

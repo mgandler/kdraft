@@ -122,7 +122,10 @@ fn unknown_nodes_survive_round_trip() {
         panic!()
     };
     assert_eq!(t.kind, TableKind::Bom);
-    assert_eq!(t.columns, ["Item", "Qty"]);
+    assert_eq!(
+        t.columns.iter().map(|c| c.key.as_str()).collect::<Vec<_>>(),
+        ["Item", "Qty"]
+    );
     let Item::Callout(c) = &p.items[3] else {
         panic!()
     };
@@ -567,9 +570,13 @@ fn bom_of(source: kdraft_board::bom::BomSource, lines: &[(&str, bool)]) -> kdraf
                 footprint: "R_0603".into(),
                 dnp: *dnp,
                 fields: Default::default(),
+                key: None,
+                mount: String::new(),
+                side: String::new(),
             })
             .collect(),
         extra_columns: Vec::new(),
+        notes: Vec::new(),
     }
 }
 
@@ -751,4 +758,68 @@ fn odb_source_round_trips_and_kicad_sources_stay_as_they_were() {
     assert_eq!(k.source.format, BoardFormat::Kicad);
     assert!(k.to_text().unwrap().contains("(board \"b.kicad_pcb\")"));
     assert!(Document::parse("(kdraft (version 1) (source (variant \"x\")))").is_err());
+}
+
+#[test]
+fn a_bom_setup_round_trips_and_old_documents_keep_their_defaults() {
+    // A document written before any of this: nothing set, everything as
+    // kdraft decides.
+    let old = Document::parse("(kdraft (version 1) (source (board \"b.kicad_pcb\")))").unwrap();
+    assert!(old.bom.is_default());
+    assert!(old.bom.mapping.group.is_none());
+    assert!(!old.to_text().unwrap().contains("(bom"));
+
+    let text = "(kdraft (version 1) (source (board \"b.kicad_pcb\"))\n        (bom (name \"Shop\") (value (field \"Part_Number\")) (footprint own)\n             (group \"value\" \"field:MPN\")\n             (columns \"item\" \"qty\" (\"field:MPN\" \"PART NO\"))\n             (filter \"mount=smd\" \"dnp=no\"))\n        (page (id \"p1\") (size A3 420 297)\n          (table (id \"t1\") (kind bom) (at 10 10)\n            (columns \"item\" (\"value\" \"PART\")) (filter \"mount=through_hole\"))))";
+    let d = Document::parse(text).unwrap();
+    assert_eq!(d.bom.name.as_deref(), Some("Shop"));
+    assert_eq!(
+        d.bom.mapping.value,
+        kdraft_board::bom::FieldSource::Field("Part_Number".into())
+    );
+    assert_eq!(d.bom.mapping.footprint, kdraft_board::bom::FieldSource::Own);
+    assert_eq!(
+        d.bom.mapping.group.as_deref(),
+        Some(["value".to_string(), "field:MPN".to_string()].as_slice())
+    );
+    assert_eq!(d.bom.columns[2].key, "field:MPN");
+    assert_eq!(d.bom.columns[2].title.as_deref(), Some("PART NO"));
+    assert_eq!(d.bom.filter, vec!["mount=smd", "dnp=no"]);
+    let Item::Table(t) = &d.pages[0].items[0] else {
+        panic!()
+    };
+    assert_eq!(t.columns[1].as_text(), "value=PART");
+    assert_eq!(t.filter, vec!["mount=through_hole"]);
+    // Written back and read again, unchanged.
+    let out = d.to_text().unwrap();
+    assert!(out.contains("(field \"Part_Number\")"), "{out}");
+    assert!(out.contains("(\"field:MPN\" \"PART NO\")"), "{out}");
+    assert!(out.contains("(filter \"mount=through_hole\")"), "{out}");
+    assert_eq!(Document::parse(&out).unwrap(), d);
+
+    // An empty grouping is not the same as none: one line per part.
+    let mut e = d.clone();
+    e.bom.mapping.group = Some(Vec::new());
+    let t2 = e.to_text().unwrap();
+    assert!(t2.contains("(group)"), "{t2}");
+    assert_eq!(
+        Document::parse(&t2).unwrap().bom.mapping.group,
+        Some(Vec::new())
+    );
+}
+
+#[test]
+fn the_filters_of_tables_say_what_the_bom_must_group_by() {
+    let text = "(kdraft (version 1) (source (board \"b.kicad_pcb\"))\n        (page (id \"p1\") (size A3 420 297)\n          (table (id \"t1\") (kind bom) (at 10 10) (filter \"mount=smd\"))\n          (table (id \"t2\") (kind bom) (at 10 150) (filter \"mount=through_hole\" \"dnp=no\"))))";
+    let d = Document::parse(text).unwrap();
+    let added = crate::bom_filter_group_keys(&d);
+    // `dnp` is in kdraft's own grouping already, `mount` is not.
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0].0, "mount");
+    assert_eq!(added[0].1, "t1");
+    let m = crate::bom_mapping(&d);
+    assert_eq!(
+        m.group_keys(),
+        vec!["dnp", "value", "footprint", "mount"],
+        "the grouping follows the filters"
+    );
 }

@@ -73,11 +73,21 @@ pub trait ModelDrawer: Send + Sync + std::fmt::Debug {
     fn draw(&self, v: &View, styles: &kdraft_doc::Styles) -> (Vec<Item>, Vec<String>);
 }
 
-/// The BOM to show: the schematic's if exported, else the PCB fallback.
-pub fn bom_for(board: &Board, ctx: &SheetContext) -> kdraft_board::bom::Bom {
+/// The BOM to show: the schematic's if exported, else the PCB fallback,
+/// built the way the document's BOM setup says (fields feeding the
+/// built-in columns, grouping; `kdraft_doc::bom_mapping`).
+pub fn bom_for(doc: &Document, board: &Board, ctx: &SheetContext) -> kdraft_board::bom::Bom {
+    let map = kdraft_doc::bom_mapping(doc);
     match &ctx.bom {
-        Some(b) => (**b).clone(),
-        None => kdraft_board::bom::from_board(board),
+        Some(b) => {
+            let mut b = (**b).clone();
+            kdraft_board::bom::apply_mapping(&mut b, &map);
+            // Mount type and side are not in the export: take them from
+            // the board, so filters by them work there too.
+            kdraft_board::bom::add_board_attrs(&mut b, board);
+            b
+        }
+        None => kdraft_board::bom::from_board_with(board, &map),
     }
 }
 
@@ -240,18 +250,20 @@ pub fn render_item(
                         table::net_legend_table(&shown, &a, &all)
                     }
                     TableKind::Bom => {
-                        let bom = bom_for(board, ctx);
+                        let bom = bom_for(doc, board, ctx);
                         let numbers = kdraft_board::bom::number_lines(
                             &bom.lines,
                             &kdraft_doc::bom_numbers(doc, bom.source.tag()),
                         );
-                        let data = table::bom_table(&bom, &numbers, t.rows);
-                        let keys: Vec<String> = if t.columns.is_empty() {
-                            table::bom_default_columns(&bom)
-                        } else {
-                            t.columns.clone()
-                        };
-                        let (mut v, _) = table::layout(&data.select(&keys), t.at, style, fonts);
+                        let cols = table::bom_columns_of(t, doc, &bom);
+                        let data = table::bom_table_for(
+                            &bom,
+                            &numbers,
+                            t.rows,
+                            &cols,
+                            table::bom_filter_of(t, doc),
+                        );
+                        let (mut v, _) = table::layout(&data, t.at, style, fonts);
                         recolor.apply(&mut v);
                         items.extend(v);
                         return (items, warnings);
@@ -265,7 +277,7 @@ pub fn render_item(
                         return (items, warnings);
                     }
                 };
-                let (mut v, _) = table::layout(&data.select(&t.columns), t.at, style, fonts);
+                let (mut v, _) = table::layout(&data.select_cols(&t.columns), t.at, style, fonts);
                 recolor.apply(&mut v);
                 items.extend(v);
             }
@@ -311,7 +323,7 @@ pub fn render_item(
                 warnings.extend(w);
             }
             DocItem::Callout(c) => {
-                let bom = bom_for(board, ctx);
+                let bom = bom_for(doc, board, ctx);
                 let numbers = kdraft_board::bom::number_lines(
                     &bom.lines,
                     &kdraft_doc::bom_numbers(doc, bom.source.tag()),

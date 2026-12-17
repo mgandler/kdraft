@@ -155,6 +155,67 @@ pub fn table_line_height(text_height: f64) -> f64 {
     text_height * 1.5
 }
 
+/// How this document's BOM is built: the document's own mapping, plus
+/// any key a BOM table's filter tests.
+///
+/// A document refers to one board, so it has one BOM: two BOM tables are
+/// two views of the same lines, which is what lets a part keep one item
+/// number across them (the user's own words: "one bom is ok. since in
+/// this stage its one pcb per doc"). If a document ever carries more
+/// than one board, this is the decision to reopen -- a per-table
+/// grouping would then be the way, and the item numbering would have to
+/// be rethought with it.
+///
+/// A filter that tests something the lines are not grouped by would
+/// otherwise show a group's whole quantity in two tables at once, so the
+/// key is added to the grouping. That changes the group keys, and with
+/// them the stored item numbers, so it is never silent:
+/// [`bom_filter_group_keys`] says which key came from which table, the
+/// inspector marks it, the commands say it and `kdraft check` reports
+/// it.
+pub fn bom_mapping(doc: &Document) -> kdraft_board::bom::BomMapping {
+    let mut m = doc.bom.mapping.clone();
+    let added = bom_filter_group_keys(doc);
+    if added.is_empty() {
+        return m;
+    }
+    let mut g = m.group_keys();
+    for (k, _) in added {
+        if !g.contains(&k) {
+            g.push(k);
+        }
+    }
+    m.group = Some(g);
+    m
+}
+
+/// Grouping keys that the filters of BOM tables add to the document's
+/// own grouping, each with the id of the table whose filter asks for it.
+pub fn bom_filter_group_keys(doc: &Document) -> Vec<(String, String)> {
+    let base = doc.bom.mapping.group_keys();
+    let mut out: Vec<(String, String)> = Vec::new();
+    for p in &doc.pages {
+        for it in &p.items {
+            let Item::Table(t) = it else { continue };
+            if t.kind != TableKind::Bom {
+                continue;
+            }
+            let filter = if t.filter.is_empty() {
+                &doc.bom.filter
+            } else {
+                &t.filter
+            };
+            for c in kdraft_board::bom::parse_filter(filter) {
+                let k = c.group_key();
+                if !base.contains(&k) && !out.iter().any(|(x, _)| *x == k) {
+                    out.push((k, t.id.0.clone()));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Stored BOM item numbers of the document's BOM tables for the BOM
 /// source `source` (`schematic` or `pcb`), by group key. Numbers stored
 /// for another source are ignored: a BOM from another source is numbered
@@ -222,6 +283,38 @@ pub fn store_bom_numbers(doc: &mut Document, bom: &kdraft_board::bom::Bom) -> bo
 
 /// Numbers the BOM from scratch (1, 2, ... in table order) and stores the
 /// numbers; returns whether the document changed.
+/// Stores `numbers` (group key to item number) as the document's BOM
+/// numbers for `source`, replacing what was there. Used when the
+/// grouping changes under the stored numbers: see
+/// `kdraft_board::bom::carry_numbers`.
+pub fn set_bom_numbers(
+    doc: &mut Document,
+    source: &str,
+    numbers: &std::collections::BTreeMap<String, usize>,
+) -> bool {
+    let before = doc.clone();
+    let items: Vec<(String, usize)> = numbers.iter().map(|(k, n)| (k.clone(), *n)).collect();
+    let mut first = true;
+    for p in &mut doc.pages {
+        for it in &mut p.items {
+            if let Item::Table(t) = it {
+                if t.kind != TableKind::Bom {
+                    continue;
+                }
+                if first {
+                    t.bom_items = items.clone();
+                    t.bom_source = Some(source.to_string());
+                    first = false;
+                } else {
+                    t.bom_items.clear();
+                    t.bom_source = None;
+                }
+            }
+        }
+    }
+    *doc != before
+}
+
 pub fn renumber_bom(doc: &mut Document, bom: &kdraft_board::bom::Bom) -> bool {
     let before = doc.clone();
     for p in &mut doc.pages {
@@ -416,6 +509,7 @@ impl Document {
                 ..Default::default()
             },
             styles: Styles::default(),
+            bom: Default::default(),
             sheet: None,
             pages: Vec::new(),
             extra: Vec::new(),
@@ -588,6 +682,7 @@ impl Document {
             kind,
             at,
             columns: Vec::new(),
+            filter: Vec::new(),
             style: None,
             bom_items: Vec::new(),
             bom_source: None,

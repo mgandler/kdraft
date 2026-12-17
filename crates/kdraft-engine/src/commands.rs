@@ -60,6 +60,7 @@ use CommandKind::{Edit, File, Selection as Sel};
 
 pub(crate) fn register(r: &mut Registry) {
     crate::commands_style::register(r);
+    crate::commands_bom::register(r);
     crate::commands_geom::register(r);
     crate::commands_link::register(r);
     crate::commands_net::register(r);
@@ -1374,6 +1375,7 @@ fn item_add_table(s: &mut Session, a: AddTableArgs) -> R<Outcome> {
         None => s.drawing_area(pi).map_or(Point::new(20.0, 20.0), |r| r.min),
     };
     let t = Table {
+        filter: Vec::new(),
         id: Id::new_v4(),
         kind: TableKind::parse(&a.kind),
         at,

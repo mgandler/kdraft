@@ -107,6 +107,11 @@ pub struct Session {
     /// kicad-cli is known to be available (3D views wait for pictures
     /// rather than reporting that kicad-cli is missing).
     pub kicad_available: bool,
+    /// Saved BOM setups ("templates") from the shared settings file; the
+    /// host writes them back when `bom_setups_rev` changes.
+    pub bom_setups: Vec<kdraft_doc::BomSetup>,
+    /// Counts changes to `bom_setups`, so a host knows to save them.
+    pub bom_setups_rev: u64,
     /// User defaults for new pages and items (paper, 3D options); from
     /// the user settings.
     pub defaults: kdraft_source::settings::DocDefaults,
@@ -205,6 +210,8 @@ impl Session {
             style_clip: None,
             renders: Arc::new(Default::default()),
             kicad_available: false,
+            bom_setups: Vec::new(),
+            bom_setups_rev: 0,
             defaults: Default::default(),
             models: Arc::new(Default::default()),
             pictures: Arc::new(kdraft_render::picture::Pictures::new(Some(dir_of(
@@ -368,17 +375,41 @@ impl Session {
         self.bom.clone()
     }
 
+    /// A saved BOM setup by name, `kdraft` being the built-in one.
+    pub fn bom_setup(&self, name: &str) -> Option<kdraft_doc::BomSetup> {
+        if name == crate::commands_bom::BUILTIN {
+            return Some(crate::commands_bom::builtin_setup());
+        }
+        self.bom_setups
+            .iter()
+            .find(|b| b.name.as_deref() == Some(name))
+            .cloned()
+    }
+
+    /// Names of the setups that can be applied: the built-in one first.
+    pub fn bom_setup_names(&self) -> Vec<String> {
+        let mut v = vec![crate::commands_bom::BUILTIN.to_string()];
+        v.extend(self.bom_setups.iter().filter_map(|b| b.name.clone()));
+        v
+    }
+
     /// The BOM in use: the schematic one, else derived from the board
-    /// (empty without a board).
+    /// (empty without a board), with the document's field mapping.
     pub fn effective_bom(&self) -> Arc<kdraft_board::bom::Bom> {
+        let map = kdraft_doc::bom_mapping(self.doc());
         match (&self.bom, self.board()) {
-            (Some(b), _) => Arc::clone(b),
-            (None, Some(b)) => Arc::new(kdraft_board::bom::from_board(b)),
-            (None, None) => Arc::new(kdraft_board::bom::Bom {
-                source: kdraft_board::bom::BomSource::Pcb,
-                lines: Vec::new(),
-                extra_columns: Vec::new(),
-            }),
+            (Some(b), _) => {
+                let mut b = (**b).clone();
+                kdraft_board::bom::apply_mapping(&mut b, &map);
+                if let Some(bd) = self.board() {
+                    kdraft_board::bom::add_board_attrs(&mut b, bd);
+                }
+                Arc::new(b)
+            }
+            (None, Some(b)) => Arc::new(kdraft_board::bom::from_board_with(b, &map)),
+            (None, None) => Arc::new(kdraft_board::bom::Bom::empty(
+                kdraft_board::bom::BomSource::Pcb,
+            )),
         }
     }
 
@@ -404,6 +435,8 @@ impl Session {
             style_clip: self.style_clip.clone(),
             renders: Arc::clone(&self.renders),
             kicad_available: self.kicad_available,
+            bom_setups: self.bom_setups.clone(),
+            bom_setups_rev: self.bom_setups_rev,
             defaults: self.defaults.clone(),
             models: Arc::clone(&self.models),
             pictures: Arc::clone(&self.pictures),

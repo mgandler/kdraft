@@ -6,6 +6,7 @@
 pub mod bounds;
 pub mod check;
 mod commands;
+pub mod commands_bom;
 pub mod commands_callout;
 mod commands_geom;
 pub mod commands_image;
@@ -36,6 +37,8 @@ pub use session::{relative_board_path, BoardState, Selection, Session};
 mod tests;
 #[cfg(test)]
 mod tests_black;
+#[cfg(test)]
+mod tests_bom;
 #[cfg(test)]
 mod tests_callout;
 #[cfg(test)]

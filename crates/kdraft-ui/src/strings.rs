@@ -81,3 +81,30 @@ pub const UNLOCK: &str = "Unlock";
 
 /// Accessible name of the status bar's kicad-cli entry.
 pub const KICAD_STATUS: &str = "kicad-cli status";
+
+// --- BOM setup (columns, headings, mapping, grouping, filter, templates)
+pub const BOM_TEMPLATE: &str = "Template";
+pub const BOM_TEMPLATE_NONE: &str = "(this document)";
+pub const BOM_TEMPLATE_SAVE: &str = "Save as";
+pub const BOM_TEMPLATE_HINT: &str = "name, then Enter";
+pub const BOM_TEMPLATE_DELETE: &str = "Delete this template";
+pub const BOM_COLUMNS: &str = "Columns";
+pub const BOM_COLUMNS_RESET: &str = "Follow document";
+pub const BOM_COLUMNS_FROM_DOC: &str = "the document's columns";
+pub const BOM_COLUMNS_DEFAULT: &str = "kdraft's own columns";
+pub const BOM_COLUMN_HEADING: &str = "Heading";
+pub const BOM_COLUMN_UP: &str = "Move the column up";
+pub const BOM_COLUMN_DOWN: &str = "Move the column down";
+pub const BOM_FILTER: &str = "Shows";
+pub const BOM_FILTER_CLEAR: &str = "Every line";
+pub const BOM_FILTER_MORE: &str = "Conditions";
+pub const BOM_FILTER_HINT: &str = "value~100n, field:MPN!=";
+pub const BOM_FILTER_SHOWS: &str = "lines shown:";
+pub const BOM_FILTER_FROM_DOC: &str = "the document's filter; lines shown:";
+pub const BOM_VALUE_FROM: &str = "Value from";
+pub const BOM_FOOTPRINT_FROM: &str = "Footprint from";
+pub const BOM_GROUP: &str = "Grouped by";
+pub const BOM_GROUP_RESET: &str = "kdraft's own";
+pub const BOM_GROUP_NONE: &str = "no grouping: one line per part";
+pub const BOM_GROUP_BY_FILTER: &str = "by filter";
+pub const BOM_GROUP_FILTER_NOTE: &str = "added by the filter of table";

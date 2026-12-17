@@ -402,6 +402,28 @@ impl SettingsFile {
         Ok(())
     }
 
+    /// The user's saved BOM setups (`bom_setups`), in the order saved.
+    pub fn bom_setups(&self) -> Vec<kdraft_doc::BomSetup> {
+        self.get("bom_setups")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(bom_setup_from_json).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn set_bom_setups(&mut self, v: &[kdraft_doc::BomSetup]) {
+        self.set(
+            "bom_setups",
+            Value::Array(v.iter().map(bom_setup_to_json).collect()),
+        );
+    }
+
+    /// A saved BOM setup by name.
+    pub fn bom_setup(&self, name: &str) -> Option<kdraft_doc::BomSetup> {
+        self.bom_setups()
+            .into_iter()
+            .find(|b| b.name.as_deref() == Some(name))
+    }
+
     /// Built-in or user palette by name.
     pub fn palette(&self, name: &str) -> Option<Palette> {
         Palette::builtin(name).or_else(|| self.palettes().into_iter().find(|p| p.name == name))
@@ -522,6 +544,100 @@ impl SettingsFile {
         }
         Ok(())
     }
+}
+
+/// A saved BOM setup ("template"): the columns with their headings, the
+/// fields feeding the built-in columns, the grouping and the filter.
+/// `{"name": "SMD", "value": {"field": "Part_Number"}, "footprint":
+/// "own", "group": ["value", "footprint"], "columns": [{"key": "item"},
+/// {"key": "field:MPN", "title": "PART NO"}], "filter": ["mount=smd"]}`.
+pub fn bom_setup_to_json(b: &kdraft_doc::BomSetup) -> Value {
+    use kdraft_board::bom::FieldSource;
+    let field = |f: &FieldSource| match f {
+        FieldSource::Auto => json!(kdraft_board::bom::AUTO),
+        FieldSource::Own => json!(kdraft_board::bom::OWN),
+        FieldSource::Field(n) => json!({ "field": n }),
+    };
+    let mut o = Map::new();
+    o.insert("name".into(), json!(b.name.clone().unwrap_or_default()));
+    o.insert("value".into(), field(&b.mapping.value));
+    o.insert("footprint".into(), field(&b.mapping.footprint));
+    if let Some(g) = &b.mapping.group {
+        o.insert("group".into(), json!(g));
+    }
+    o.insert(
+        "columns".into(),
+        Value::Array(
+            b.columns
+                .iter()
+                .map(|c| match &c.title {
+                    Some(t) => json!({ "key": c.key, "title": t }),
+                    None => json!({ "key": c.key }),
+                })
+                .collect(),
+        ),
+    );
+    o.insert("filter".into(), json!(b.filter));
+    Value::Object(o)
+}
+
+pub fn bom_setup_from_json(v: &Value) -> Option<kdraft_doc::BomSetup> {
+    use kdraft_board::bom::FieldSource;
+    let name = v.get("name")?.as_str()?.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let field = |k: &str| match v.get(k) {
+        Some(Value::String(s)) => FieldSource::parse(s),
+        Some(Value::Object(o)) => o
+            .get("field")
+            .and_then(Value::as_str)
+            .map(|f| FieldSource::Field(f.to_string()))
+            .unwrap_or_default(),
+        _ => FieldSource::Auto,
+    };
+    let strings = |k: &str| -> Vec<String> {
+        v.get(k)
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let columns = v
+        .get("columns")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| {
+                    let key = c.get("key")?.as_str()?.trim();
+                    (!key.is_empty()).then(|| kdraft_doc::TableColumn {
+                        key: key.to_string(),
+                        title: c
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                            .filter(|t| !t.is_empty()),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(kdraft_doc::BomSetup {
+        name: Some(name.to_string()),
+        mapping: kdraft_board::bom::BomMapping {
+            value: field("value"),
+            footprint: field("footprint"),
+            group: v
+                .get("group")
+                .and_then(Value::as_array)
+                .map(|_| strings("group")),
+        },
+        columns,
+        filter: strings("filter"),
+    })
 }
 
 /// `{"name": ..., "colors": {key: "#RRGGBB[AA]"}}` (also the export

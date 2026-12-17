@@ -31,6 +31,24 @@ pub struct TableData {
 }
 
 impl TableData {
+    /// Keeps only the columns named in `cols`, in that order and under
+    /// the headings they give. A column this table cannot fill is left
+    /// out; `cols` empty, or naming none of them, keeps all columns.
+    pub fn select_cols(&self, cols: &[kdraft_doc::TableColumn]) -> TableData {
+        let keys: Vec<String> = cols.iter().map(|c| c.key.clone()).collect();
+        let mut out = self.select(&keys);
+        for col in &mut out.columns {
+            if let Some(t) = cols
+                .iter()
+                .find(|c| c.key == col.key)
+                .and_then(|c| c.title.clone())
+            {
+                col.title = t;
+            }
+        }
+        out
+    }
+
     /// Keeps only the columns named in `keys`, in that order; all columns
     /// if `keys` is empty or names none of them.
     pub fn select(&self, keys: &[String]) -> TableData {
@@ -499,30 +517,132 @@ pub fn net_legend_table(
     }
 }
 
-/// Column keys of a BOM table shown when the document selects none.
+/// Columns of a BOM table that chooses none, and whose document chooses
+/// none either: kdraft's starting set, which the user can change and
+/// save as a template. Part fields are offered as `field:<label>`.
 pub const BOM_DEFAULT_COLUMNS: [&str; 5] = ["item", "qty", "refs", "value", "footprint"];
+
+/// Built-in BOM columns, in the order they are offered.
+pub const BOM_BUILTIN_COLUMNS: [&str; 8] = [
+    "item",
+    "qty",
+    "refs",
+    "value",
+    "footprint",
+    "dnp",
+    "mount",
+    "side",
+];
+
+/// The label under a BOM table's total.
+pub const TOTAL_LABEL: &str = "TOTAL";
 
 /// The default columns for `bom`: [`BOM_DEFAULT_COLUMNS`], plus a DNP
 /// column when any line is not populated.
-pub fn bom_default_columns(bom: &kdraft_board::bom::Bom) -> Vec<String> {
-    let mut v: Vec<String> = BOM_DEFAULT_COLUMNS.iter().map(|s| s.to_string()).collect();
+pub fn bom_default_columns(bom: &kdraft_board::bom::Bom) -> Vec<kdraft_doc::TableColumn> {
+    let mut v: Vec<kdraft_doc::TableColumn> = BOM_DEFAULT_COLUMNS
+        .iter()
+        .map(|k| kdraft_doc::TableColumn::new(*k))
+        .collect();
     if bom.lines.iter().any(|l| l.dnp) {
-        v.push("dnp".into());
+        v.push(kdraft_doc::TableColumn::new("dnp"));
     }
     v
 }
 
-/// A BOM table: rows `rows` (a chunk) of `bom`, numbered by `numbers`.
-/// Extra exported fields are columns `field:<label>`.
-pub fn bom_table(
+/// Every column a BOM table can show, in the order they are offered:
+/// the built-ins, then one `field:<label>` per part field.
+pub fn bom_columns(bom: &kdraft_board::bom::Bom) -> Vec<String> {
+    let mut v: Vec<String> = BOM_BUILTIN_COLUMNS.iter().map(|s| s.to_string()).collect();
+    v.extend(
+        bom.fields()
+            .into_iter()
+            .map(|f| format!("{}{f}", kdraft_board::bom::FIELD_PREFIX)),
+    );
+    v
+}
+
+/// The columns a BOM table shows: its own, else the document's, else
+/// kdraft's starting set.
+pub fn bom_columns_of<'a>(
+    t: &'a kdraft_doc::Table,
+    doc: &'a kdraft_doc::Document,
+    bom: &kdraft_board::bom::Bom,
+) -> std::borrow::Cow<'a, [kdraft_doc::TableColumn]> {
+    use std::borrow::Cow;
+    if !t.columns.is_empty() {
+        Cow::Borrowed(&t.columns)
+    } else if !doc.bom.columns.is_empty() {
+        Cow::Borrowed(&doc.bom.columns)
+    } else {
+        Cow::Owned(bom_default_columns(bom))
+    }
+}
+
+/// The filter a BOM table applies: its own, else the document's.
+pub fn bom_filter_of<'a>(t: &'a kdraft_doc::Table, doc: &'a kdraft_doc::Document) -> &'a [String] {
+    if t.filter.is_empty() {
+        &doc.bom.filter
+    } else {
+        &t.filter
+    }
+}
+
+/// The lines a filter lets through, as indices into `bom.lines`.
+pub fn bom_rows(bom: &kdraft_board::bom::Bom, filter: &[String]) -> Vec<usize> {
+    let conds = kdraft_board::bom::parse_filter(filter);
+    (0..bom.lines.len())
+        .filter(|i| kdraft_board::bom::passes(&bom.lines[*i], &conds))
+        .collect()
+}
+
+/// A BOM table ready to draw: the lines `filter` lets through, the chunk
+/// `rows` names of those, under `cols`. `numbers` are the item numbers of
+/// the whole BOM, so a part keeps its number in every table.
+pub fn bom_table_for(
     bom: &kdraft_board::bom::Bom,
     numbers: &[usize],
     rows: Option<(usize, usize)>,
+    cols: &[kdraft_doc::TableColumn],
+    filter: &[String],
+) -> TableData {
+    let mut t = bom_table_rows(bom, numbers, rows, filter).select_cols(cols);
+    if let Some(f) = t.footer.as_mut() {
+        if f.iter().all(|c| !c.starts_with(TOTAL_LABEL)) {
+            let qty = t.columns.iter().position(|c| c.key == "qty");
+            // Beside the quantity: the first column that is not it.
+            if let Some(i) = (0..t.columns.len()).find(|i| Some(*i) != qty) {
+                f[i] = total_text(filter);
+            }
+        }
+    }
+    t
+}
+
+/// `TOTAL (fitted)`, or what a filtered table's total counts.
+fn total_text(filter: &[String]) -> String {
+    if filter.is_empty() {
+        format!("{TOTAL_LABEL} (fitted)")
+    } else {
+        format!("{TOTAL_LABEL} (shown, fitted)")
+    }
+}
+
+/// A BOM table: the lines of `bom` that `filter` lets through, chunked
+/// by `rows`, numbered by `numbers` (item numbers of the whole BOM).
+/// Part fields are columns `field:<label>`.
+pub fn bom_table_rows(
+    bom: &kdraft_board::bom::Bom,
+    numbers: &[usize],
+    rows: Option<(usize, usize)>,
+    filter: &[String],
 ) -> TableData {
     use kdraft_board::bom::{wrap_refs, BomSource, REF_WRAP_CHARS};
-    let n = bom.lines.len();
+    let shown = bom_rows(bom, filter);
+    let n = shown.len();
     let (start, count) = rows.unwrap_or((0, n));
     let end = start.saturating_add(count).min(n);
+    let fields = bom.fields();
     let mut columns = vec![
         col("item", "ITEM", HAlign::Right),
         col("qty", "QTY", HAlign::Right),
@@ -530,48 +650,76 @@ pub fn bom_table(
         col("value", "VALUE", HAlign::Left),
         col("footprint", "FOOTPRINT", HAlign::Left),
         col("dnp", "DNP", HAlign::Center),
+        col("mount", "MOUNT", HAlign::Left),
+        col("side", "SIDE", HAlign::Left),
     ];
-    for c in &bom.extra_columns {
-        columns.push(col(&format!("field:{c}"), &c.to_uppercase(), HAlign::Left));
+    for c in &fields {
+        columns.push(col(
+            &format!("{}{c}", kdraft_board::bom::FIELD_PREFIX),
+            &c.to_uppercase(),
+            HAlign::Left,
+        ));
     }
-    let rows: Vec<Vec<String>> = (start.min(end)..end)
-        .map(|i| {
-            let l = &bom.lines[i];
-            let fp = l.footprint.rsplit(':').next().unwrap_or(&l.footprint);
-            let mut r = vec![
-                numbers.get(i).map_or(String::new(), |n| n.to_string()),
-                l.qty.to_string(),
-                wrap_refs(&l.refs, REF_WRAP_CHARS).join("\n"),
-                l.value.clone(),
-                fp.to_string(),
-                if l.dnp { "DNP".into() } else { String::new() },
-            ];
-            for c in &bom.extra_columns {
-                r.push(l.fields.get(c).cloned().unwrap_or_default());
-            }
-            r
-        })
+    let row_of = |i: usize| {
+        let l = &bom.lines[i];
+        let fp = l.footprint.rsplit(':').next().unwrap_or(&l.footprint);
+        let mut r = vec![
+            numbers.get(i).map_or(String::new(), |n| n.to_string()),
+            l.qty.to_string(),
+            wrap_refs(&l.refs, REF_WRAP_CHARS).join("\n"),
+            l.value.clone(),
+            fp.to_string(),
+            if l.dnp { "DNP".into() } else { String::new() },
+            l.mount.replace("through_hole", "THT").to_uppercase(),
+            l.side.to_uppercase(),
+        ];
+        for c in &fields {
+            r.push(l.fields.get(c).cloned().unwrap_or_default());
+        }
+        r
+    };
+    let out: Vec<Vec<String>> = shown[start.min(end)..end]
+        .iter()
+        .map(|i| row_of(*i))
         .collect();
     let mut title = match bom.source {
         BomSource::Schematic => "BILL OF MATERIALS".to_string(),
         BomSource::Pcb => "BILL OF MATERIALS (FROM PCB)".to_string(),
     };
+    // A filtered table says what it holds, continuation chunks too.
+    if let Some(l) = kdraft_board::bom::filter_label(&kdraft_board::bom::parse_filter(filter)) {
+        title.push_str(&format!(" - {l}"));
+    }
     if start > 0 {
         title.push_str(" (CONT.)");
     }
-    let total: usize = bom.lines.iter().filter(|l| !l.dnp).map(|l| l.qty).sum();
+    let total: usize = shown
+        .iter()
+        .map(|i| &bom.lines[*i])
+        .filter(|l| !l.dnp)
+        .map(|l| l.qty)
+        .sum();
     let footer = (end == n).then(|| {
         let mut f = vec![String::new(); columns.len()];
         f[1] = total.to_string();
-        f[2] = "TOTAL (fitted)".to_string();
+        f[2] = total_text(filter);
         f
     });
     TableData {
         title,
         columns,
-        rows,
+        rows: out,
         footer,
     }
+}
+
+/// A BOM table of every line, as [`bom_table_rows`] without a filter.
+pub fn bom_table(
+    bom: &kdraft_board::bom::Bom,
+    numbers: &[usize],
+    rows: Option<(usize, usize)>,
+) -> TableData {
+    bom_table_rows(bom, numbers, rows, &[])
 }
 
 #[cfg(test)]
@@ -586,6 +734,99 @@ mod tests {
         .unwrap()
     }
 
+    fn bom_of() -> kdraft_board::bom::Bom {
+        let b = Board::load(
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/kicad9-bom.kicad_pcb"),
+        )
+        .unwrap();
+        kdraft_board::bom::from_board(&b)
+    }
+
+    #[test]
+    fn columns_are_chosen_renamed_and_reordered() {
+        let bom = bom_of();
+        let nums: Vec<usize> = (1..=bom.lines.len()).collect();
+        let cols: Vec<kdraft_doc::TableColumn> = ["qty", "item", "field:MPN=PART NO", "value"]
+            .iter()
+            .map(|c| kdraft_doc::TableColumn::parse(c))
+            .collect();
+        let t = bom_table_for(&bom, &nums, None, &cols, &[]);
+        assert_eq!(
+            t.columns.iter().map(|c| c.key.as_str()).collect::<Vec<_>>(),
+            ["qty", "item", "field:MPN", "value"]
+        );
+        assert_eq!(t.columns[2].title, "PART NO");
+        // The total stays beside the quantity wherever that column is.
+        let f = t.footer.unwrap();
+        assert!(f[0].parse::<usize>().is_ok(), "{f:?}");
+        assert!(f[1].starts_with("TOTAL"), "{f:?}");
+        // Without a quantity column the label still has a place.
+        let cols: Vec<kdraft_doc::TableColumn> = ["item", "refs", "value"]
+            .iter()
+            .map(|c| kdraft_doc::TableColumn::new(*c))
+            .collect();
+        let t = bom_table_for(&bom, &nums, None, &cols, &[]);
+        let f = t.footer.unwrap();
+        assert!(f.iter().any(|c| c.starts_with("TOTAL")), "{f:?}");
+        // A column the board cannot fill is left out, not a crash.
+        let cols = vec![kdraft_doc::TableColumn::new("field:Nope")];
+        let t = bom_table_for(&bom, &nums, None, &cols, &[]);
+        assert!(!t.columns.is_empty());
+    }
+
+    #[test]
+    fn a_filtered_table_shows_and_says_what_it_holds() {
+        let bom = bom_of();
+        let nums: Vec<usize> = (1..=bom.lines.len()).collect();
+        let cols = bom_default_columns(&bom);
+        let smd = bom_table_for(&bom, &nums, None, &cols, &["mount=smd".to_string()]);
+        let tht = bom_table_for(
+            &bom,
+            &nums,
+            None,
+            &cols,
+            &["mount=through_hole".to_string()],
+        );
+        assert!(smd.title.ends_with("SMD"), "{}", smd.title);
+        assert!(tht.title.ends_with("THROUGH HOLE"), "{}", tht.title);
+        assert_eq!(smd.rows.len() + tht.rows.len(), bom.lines.len());
+        // The totals count what each table shows, and say so.
+        let cell = |t: &TableData, key: &str| {
+            let i = t.columns.iter().position(|c| c.key == key).unwrap();
+            t.footer.as_ref().unwrap()[i].clone()
+        };
+        let label = |t: &TableData| {
+            t.footer
+                .as_ref()
+                .unwrap()
+                .iter()
+                .find(|c| c.starts_with("TOTAL"))
+                .cloned()
+                .unwrap_or_default()
+        };
+        assert!(label(&smd).contains("shown"), "{}", label(&smd));
+        let qty = |t: &TableData| cell(t, "qty").parse::<usize>().unwrap_or_default();
+        let all = bom_table_for(&bom, &nums, None, &cols, &[]);
+        assert_eq!(qty(&smd) + qty(&tht), qty(&all));
+        // The same part keeps its item number in both tables.
+        let item = |t: &TableData, r: &str| {
+            t.rows
+                .iter()
+                .find(|row| row[2].contains(r))
+                .map(|row| row[0].clone())
+        };
+        assert_eq!(item(&smd, "R1"), item(&all, "R1"));
+        assert_eq!(item(&tht, "J1"), item(&all, "J1"));
+        // A continuation chunk of a filtered table says what it holds.
+        let cont = bom_table_for(&bom, &nums, Some((1, 2)), &cols, &["mount=smd".to_string()]);
+        assert!(
+            cont.title.contains("SMD") && cont.title.contains("CONT."),
+            "{}",
+            cont.title
+        );
+    }
+
     #[test]
     fn dnp_in_its_own_column_value_untouched() {
         use kdraft_board::bom::{Bom, BomLine, BomSource};
@@ -596,15 +837,19 @@ mod tests {
             footprint: "Lib:FP".into(),
             dnp,
             fields: Default::default(),
+            key: None,
+            mount: String::new(),
+            side: String::new(),
         };
         let bom = Bom {
             source: BomSource::Schematic,
             lines: vec![line("R1", "10k", false), line("J12", "ST_STDC14", true)],
             extra_columns: Vec::new(),
+            notes: Vec::new(),
         };
         let cols = bom_default_columns(&bom);
-        assert_eq!(cols.last().map(String::as_str), Some("dnp"));
-        let t = bom_table(&bom, &[1, 2], None).select(&cols);
+        assert_eq!(cols.last().map(|c| c.key.as_str()), Some("dnp"));
+        let t = bom_table_for(&bom, &[1, 2], None, &cols, &[]);
         let vi = t.columns.iter().position(|c| c.key == "value").unwrap();
         let di = t.columns.iter().position(|c| c.key == "dnp").unwrap();
         assert_eq!(t.rows[1][vi], "ST_STDC14");
@@ -614,7 +859,7 @@ mod tests {
             lines: vec![line("R1", "10k", false)],
             ..bom
         };
-        assert!(!bom_default_columns(&fitted).contains(&"dnp".to_string()));
+        assert!(!bom_default_columns(&fitted).iter().any(|c| c.key == "dnp"));
     }
 
     #[test]

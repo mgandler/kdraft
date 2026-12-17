@@ -182,8 +182,11 @@ fn item_value(item: &Item) -> R<Value> {
             o.push(str_node("id", t.id.as_str()));
             o.push(node("kind", vec![Value::sym(t.kind.as_str())]));
             o.push(point_node("at", t.at)?);
-            if !t.columns.is_empty() {
-                o.push(node("columns", t.columns.iter().map(Value::str).collect()));
+            if let Some(c) = columns_value(&t.columns) {
+                o.push(c);
+            }
+            if !t.filter.is_empty() {
+                o.push(node("filter", t.filter.iter().map(Value::str).collect()));
             }
             push_opt_str(&mut o, "style", &t.style);
             if let Some((a, n)) = t.rows {
@@ -423,6 +426,9 @@ pub(crate) fn to_value(doc: &Document) -> R<Value> {
     styles.extend(st.extra.iter().cloned());
     o.push(node("styles", styles));
     push_opt_str(&mut o, "sheet", &doc.sheet);
+    if let Some(b) = bom_setup_value(&doc.bom, "bom") {
+        o.push(b);
+    }
 
     for p in &doc.pages {
         let mut pv = vec![str_node("id", p.id.as_str())];
@@ -445,6 +451,55 @@ pub(crate) fn to_value(doc: &Document) -> R<Value> {
     Ok(node("kdraft", o))
 }
 
+/// `(columns "item" ("field:MPN" "PART NO"))`, or nothing when empty.
+fn columns_value(cols: &[TableColumn]) -> Option<Value> {
+    (!cols.is_empty()).then(|| {
+        node(
+            "columns",
+            cols.iter()
+                .map(|c| match &c.title {
+                    // A renamed column: key and heading together.
+                    Some(t) => Value::list(vec![Value::str(&c.key), Value::str(t)]),
+                    None => Value::str(&c.key),
+                })
+                .collect(),
+        )
+    })
+}
+
+/// `(bom (name "Shop") (value (field "Part_Number")) (footprint own)
+/// (group "value" "field:MPN") (columns ...))`, or nothing when kdraft
+/// decides everything.
+pub(crate) fn bom_setup_value(m: &BomSetup, head: &str) -> Option<Value> {
+    use kdraft_board::bom::FieldSource;
+    let one = |f: &FieldSource| match f {
+        FieldSource::Auto => None,
+        FieldSource::Own => Some(Value::sym(kdraft_board::bom::OWN)),
+        FieldSource::Field(name) => Some(node("field", vec![Value::str(name)])),
+    };
+    let mut o = Vec::new();
+    if let Some(n) = &m.name {
+        o.push(str_node("name", n));
+    }
+    if let Some(v) = one(&m.mapping.value) {
+        o.push(node("value", vec![v]));
+    }
+    if let Some(v) = one(&m.mapping.footprint) {
+        o.push(node("footprint", vec![v]));
+    }
+    if let Some(g) = &m.mapping.group {
+        // An empty list is meaningful: one line per part.
+        o.push(node("group", g.iter().map(Value::str).collect()));
+    }
+    if let Some(c) = columns_value(&m.columns) {
+        o.push(c);
+    }
+    if !m.filter.is_empty() {
+        o.push(node("filter", m.filter.iter().map(Value::str).collect()));
+    }
+    (!o.is_empty()).then(|| node(head, o))
+}
+
 pub(crate) fn to_text(doc: &Document) -> R<String> {
     Ok(to_canonical(&[to_value(doc)?]))
 }
@@ -465,6 +520,64 @@ fn pt(n: Node<'_>) -> R<Point> {
 
 fn yes(n: Node<'_>) -> R<bool> {
     Ok(matches!(n.str_at(1)?.as_ref(), "yes" | "true"))
+}
+
+/// The string atoms after a node's head.
+fn strings(n: Node<'_>) -> Vec<String> {
+    n.children()
+        .skip(1)
+        .filter_map(|a| a.atom().map(|s| s.into_owned()))
+        .collect()
+}
+
+/// `(columns "key" ("key" "HEADING") ...)`.
+fn read_columns(n: Node<'_>) -> Vec<TableColumn> {
+    n.children()
+        .skip(1)
+        .filter_map(|a| match a.atom() {
+            Some(s) => Some(TableColumn::new(s.into_owned())),
+            None => {
+                let mut it = a.children().filter_map(|x| x.atom());
+                let key = it.next()?.into_owned();
+                Some(TableColumn {
+                    key,
+                    title: it.next().map(|t| t.into_owned()),
+                })
+            }
+        })
+        .collect()
+}
+
+/// A `(bom ...)` or `(bom_template ...)` node.
+pub(crate) fn read_bom_setup(c: Node<'_>) -> R<BomSetup> {
+    use kdraft_board::bom::FieldSource;
+    let one = |n: Node<'_>| -> R<FieldSource> {
+        Ok(match n.find("field") {
+            // A field, whatever it is called.
+            Some(f) => FieldSource::Field(s1(f)?),
+            None => FieldSource::parse(&s1(n)?),
+        })
+    };
+    let mut b = BomSetup::default();
+    if let Some(n) = c.find("name") {
+        b.name = Some(s1(n)?);
+    }
+    if let Some(v) = c.find("value") {
+        b.mapping.value = one(v)?;
+    }
+    if let Some(f) = c.find("footprint") {
+        b.mapping.footprint = one(f)?;
+    }
+    if let Some(g) = c.find("group") {
+        b.mapping.group = Some(strings(g));
+    }
+    if let Some(cols) = c.find("columns") {
+        b.columns = read_columns(cols);
+    }
+    if let Some(f) = c.find("filter") {
+        b.filter = strings(f);
+    }
+    Ok(b)
 }
 
 /// Children after the head, with a "seen" set so that only the first
@@ -703,6 +816,7 @@ fn read_table(n: Node<'_>) -> R<Table> {
         kind: TableKind::Custom,
         at: Point::ORIGIN,
         columns: Vec::new(),
+        filter: Vec::new(),
         style: None,
         bom_items: Vec::new(),
         bom_source: None,
@@ -711,19 +825,16 @@ fn read_table(n: Node<'_>) -> R<Table> {
     };
     let mut extra = Vec::new();
     Fields::new(n).each(
-        &["id", "kind", "at", "columns", "style", "rows", "items"],
+        &[
+            "id", "kind", "at", "columns", "filter", "style", "rows", "items",
+        ],
         |h, c| {
             match h {
                 "id" => id = Some(s1(c)?),
                 "kind" => t.kind = TableKind::parse(&s1(c)?),
                 "at" => t.at = pt(c)?,
-                "columns" => {
-                    t.columns = c
-                        .children()
-                        .skip(1)
-                        .filter_map(|a| a.atom().map(|s| s.into_owned()))
-                        .collect()
-                }
+                "columns" => t.columns = read_columns(c),
+                "filter" => t.filter = strings(c),
                 "style" => t.style = Some(s1(c)?),
                 "rows" => {
                     let a = usize::try_from(c.i64_at(1)?).unwrap_or(0);
@@ -1080,11 +1191,13 @@ pub(crate) fn parse(text: &str) -> R<Document> {
         version,
         source: Source::default(),
         styles: Styles::default(),
+        bom: Default::default(),
         sheet: None,
         pages: Vec::new(),
         extra: Vec::new(),
     };
     let mut have_sheet = false;
+    let mut have_bom = false;
     let mut have_version = false;
     let mut have_source = false;
     let mut have_styles = false;
@@ -1178,6 +1291,10 @@ pub(crate) fn parse(text: &str) -> R<Document> {
                 )?;
                 st.extra = extra;
                 crate::layers::migrate_doc_preset(st);
+            }
+            Some("bom") if c.is_list() && !have_bom => {
+                have_bom = true;
+                doc.bom = read_bom_setup(c)?;
             }
             Some("sheet") if c.is_list() && !have_sheet => {
                 have_sheet = true;

@@ -127,23 +127,77 @@ fn bom_checks(
             })
         })
         .collect();
-    let bom = kdraft_render::page::bom_for(board, ctx);
+    let bom = kdraft_render::page::bom_for(doc, board, ctx);
+    // What the BOM had to decide: a built-in column filled from a field,
+    // one that stayed empty, a grouping field the board does not have.
+    for n in &bom.notes {
+        out.push(Finding {
+            severity: Severity::Warning,
+            code: "bom-field",
+            page: tables.first().map_or(0, |(pi, _)| pi + 1),
+            item: tables.first().map(|(_, t)| t.id.to_string()),
+            message: format!("BOM: {n} (the Table section of the inspector can change it)"),
+        });
+    }
+    // Grouping keys that a table's filter added to the document's own
+    // grouping: said here too, so it is in the printed report.
+    for (k, id) in kdraft_doc::bom_filter_group_keys(doc) {
+        out.push(Finding {
+            severity: Severity::Info,
+            code: "bom-grouping",
+            page: 0,
+            item: Some(id.clone()),
+            message: format!(
+                "the BOM is grouped by {k} as well, because the filter of table {id} tests it"
+            ),
+        });
+    }
     if !tables.is_empty() {
         let n = bom.lines.len();
         let mut shown = vec![false; n];
         for (_, t) in &tables {
-            let (a, k) = t.rows.unwrap_or((0, n));
-            for s in shown.iter_mut().take(a.saturating_add(k).min(n)).skip(a) {
-                *s = true;
+            // Row chunks count rows of what this table's filter lets
+            // through, not of the whole BOM.
+            let rows =
+                kdraft_render::table::bom_rows(&bom, kdraft_render::table::bom_filter_of(t, doc));
+            let (a, k) = t.rows.unwrap_or((0, rows.len()));
+            for i in rows
+                .iter()
+                .take(a.saturating_add(k).min(rows.len()))
+                .skip(a)
+            {
+                shown[*i] = true;
             }
         }
         let missing: Vec<usize> = (0..n).filter(|i| !shown[*i]).collect();
-        if !missing.is_empty() {
-            let refs: Vec<String> = missing
-                .iter()
+        // A line no table lets through is filtered out, not overflowing.
+        let filtered: Vec<usize> = missing
+            .iter()
+            .copied()
+            .filter(|i| {
+                tables.iter().all(|(_, t)| {
+                    let f = kdraft_render::table::bom_filter_of(t, doc);
+                    !f.is_empty()
+                        && !kdraft_board::bom::passes(
+                            &bom.lines[*i],
+                            &kdraft_board::bom::parse_filter(f),
+                        )
+                })
+            })
+            .collect();
+        let over: Vec<usize> = missing
+            .iter()
+            .copied()
+            .filter(|i| !filtered.contains(i))
+            .collect();
+        let first_refs = |v: &[usize]| -> String {
+            v.iter()
                 .take(8)
                 .map(|&i| bom.lines[i].refs.first().cloned().unwrap_or_default())
-                .collect();
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        if !over.is_empty() {
             out.push(Finding {
                 severity: Severity::Error,
                 code: "bom-overflow",
@@ -151,10 +205,45 @@ fn bom_checks(
                 item: Some(tables[tables.len() - 1].1.id.to_string()),
                 message: format!(
                     "{} BOM line(s) not shown in any BOM table (first: {}); add a continuation table or page",
-                    missing.len(),
-                    refs.join(", ")
+                    over.len(),
+                    first_refs(&over)
                 ),
             });
+        }
+        if !filtered.is_empty() {
+            let qty: usize = filtered.iter().map(|i| bom.lines[*i].qty).sum();
+            out.push(Finding {
+                severity: Severity::Warning,
+                code: "bom-filtered-out",
+                page: tables[0].0 + 1,
+                item: Some(tables[0].1.id.to_string()),
+                message: format!(
+                    "{} BOM line(s), {qty} part(s), are left out by the filters of every BOM table (first: {}); nothing on the drawing shows them",
+                    filtered.len(),
+                    first_refs(&filtered)
+                ),
+            });
+        }
+        // A BOM callout pointing at a line no table shows.
+        let hidden_keys: Vec<String> = missing.iter().map(|i| bom.lines[*i].key()).collect();
+        for (pi, p) in doc.pages.iter().enumerate() {
+            for it in &p.items {
+                let Item::Callout(c) = it else { continue };
+                let Some(t) = c.target.as_deref().and_then(|t| t.strip_prefix("bom:")) else {
+                    continue;
+                };
+                if hidden_keys.iter().any(|k| k == t) {
+                    out.push(Finding {
+                        severity: Severity::Warning,
+                        code: "bom-callout-hidden",
+                        page: pi + 1,
+                        item: Some(c.id.to_string()),
+                        message:
+                            "this callout points at a BOM line that no BOM table shows, so its number is on the drawing but not in any table"
+                                .to_string(),
+                    });
+                }
+            }
         }
     }
     // Linked views (layer pages) drawing the same layer in different

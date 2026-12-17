@@ -118,7 +118,19 @@ pub struct InspectReport {
     pub holes: HoleCounts,
     pub title_block: TitleBlock,
     pub embedded: Vec<EmbeddedSummary>,
+    pub bom: BomSummary,
     pub warnings: Vec<String>,
+}
+
+/// What a BOM from this board holds, as kdraft would build it: the
+/// lines, the part fields that can feed a column or group the lines, and
+/// what kdraft had to decide (an empty VALUE filled from a field).
+#[derive(Serialize)]
+pub struct BomSummary {
+    pub lines: usize,
+    pub parts: usize,
+    pub fields: Vec<String>,
+    pub notes: Vec<String>,
 }
 
 pub fn inspect(path: &Path, b: &Board) -> InspectReport {
@@ -208,6 +220,15 @@ pub fn inspect(path: &Path, b: &Board) -> InspectReport {
                 link: f.link(),
             })
             .collect(),
+        bom: {
+            let bom = kdraft_board::bom::from_board(b);
+            BomSummary {
+                lines: bom.lines.len(),
+                parts: bom.lines.iter().map(|l| l.qty).sum(),
+                fields: bom.fields(),
+                notes: bom.notes.clone(),
+            }
+        },
         warnings: b.warnings.clone(),
     }
 }
@@ -310,6 +331,25 @@ pub fn inspect_text(r: &InspectReport) -> String {
         "holes:       {} (plated {}, non-plated {}, slots {}); {} drill sizes",
         h.total, h.plated, h.non_plated, h.slots, h.drill_sizes
     );
+    let b = &r.bom;
+    let _ = writeln!(
+        s,
+        "bom:         {} lines, {} parts; fields: {}",
+        b.lines,
+        b.parts,
+        if b.fields.is_empty() {
+            "none".to_string()
+        } else {
+            let mut v: Vec<String> = b.fields.iter().take(12).cloned().collect();
+            if b.fields.len() > v.len() {
+                v.push(format!("... ({} more)", b.fields.len() - 12));
+            }
+            v.join(", ")
+        }
+    );
+    for n in &b.notes {
+        let _ = writeln!(s, "             {n}");
+    }
     let t = &r.title_block;
     let _ = writeln!(s, "title:       {}", opt(&t.title));
     let _ = writeln!(
