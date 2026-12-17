@@ -280,6 +280,45 @@ impl App {
         }
     }
 
+    /// Which rows of the BOM this table shows, and the way to split it
+    /// across pages when it does not fit.
+    pub(crate) fn bom_rows_row(&mut self, ui: &mut egui::Ui, t: &Table) {
+        let bom = self.bom();
+        let filter = kdraft_render::table::bom_filter_of(t, self.s.doc()).to_vec();
+        let shown = kdraft_render::table::bom_rows(&bom, &filter).len();
+        let text = match t.rows {
+            Some((start, n)) if n == kdraft_doc::ROWS_REST || start.saturating_add(n) >= shown => {
+                format!(
+                    "{} {}-{} ({})",
+                    S::BOM_ROWS,
+                    start + 1,
+                    shown,
+                    S::BOM_ROWS_REST
+                )
+            }
+            Some((start, n)) => format!(
+                "{} {}-{} / {shown}",
+                S::BOM_ROWS,
+                start + 1,
+                start.saturating_add(n)
+            ),
+            None => format!("{} 1-{shown}", S::BOM_ROWS),
+        };
+        ui.horizontal(|ui| {
+            Self::label_row(ui, S::BOM_ROWS_LABEL);
+            ui.label(egui::RichText::new(text).font(text::small()));
+        });
+        ui.horizontal(|ui| {
+            Self::label_row(ui, "");
+            if w::button(ui, None, S::BOM_SPLIT, false, shown > 1).clicked() {
+                self.cmd("table.split", json!({ "id": t.id.0 }));
+            }
+            if w::button(ui, None, S::BOM_ROWS_ALL, false, t.rows.is_some()).clicked() {
+                self.cmd("table.set_rows", json!({ "ids": [t.id.0] }));
+            }
+        });
+    }
+
     /// A search box over a list of fields; returns what is typed. The
     /// text belongs to the list that is open and is forgotten when it
     /// closes.

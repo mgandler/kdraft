@@ -204,7 +204,7 @@ fn bom_checks(
                 page: tables[tables.len() - 1].0 + 1,
                 item: Some(tables[tables.len() - 1].1.id.to_string()),
                 message: format!(
-                    "{} BOM line(s) not shown in any BOM table (first: {}); add a continuation table or page",
+                    "{} BOM line(s) not shown in any BOM table (first: {}); split the last one with `table.split` (Split across pages, in the Table section)",
                     over.len(),
                     first_refs(&over)
                 ),
@@ -695,19 +695,26 @@ pub fn check(s: &mut Session) -> Report {
                     } else {
                         (Severity::Warning, "outside-area")
                     };
+                    let split =
+                        matches!(it, Item::Table(t) if t.kind == kdraft_doc::TableKind::Bom);
                     out.push(Finding {
                         severity: sev,
                         code,
                         page: pn,
                         item: Some(id.clone()),
                         message: format!(
-                            "{}extends outside the drawing area ({:.1}..{:.1} x {:.1}..{:.1} mm vs {:.1}..{:.1} x {:.1}..{:.1} mm)",
+                            "{}extends outside the drawing area ({:.1}..{:.1} x {:.1}..{:.1} mm vs {:.1}..{:.1} x {:.1}..{:.1} mm){}",
                             if linked {
                                 "linked placement: this page's drawing area cannot hold it; "
                             } else {
                                 ""
                             },
-                            e.min.x, e.max.x, e.min.y, e.max.y, a.min.x, a.max.x, a.min.y, a.max.y
+                            e.min.x, e.max.x, e.min.y, e.max.y, a.min.x, a.max.x, a.min.y, a.max.y,
+                            if split {
+                                "; split it with `table.split` (Split across pages, in the Table section)"
+                            } else {
+                                ""
+                            }
                         ),
                     });
                 }

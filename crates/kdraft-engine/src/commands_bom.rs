@@ -116,6 +116,38 @@ pub fn register(r: &mut Registry) {
     );
     r.add(
         spec(
+            "table.split",
+            "Split across pages",
+            Edit,
+            "Splits a BOM table that does not fit: this table keeps the rows that fit on its page (or `rows` of them) and a continuation table with the same columns, filter and style takes the rest, on the next page (a new one is added when there is none, or `page` says where). The continuation ends the table (`rest`), so lines added later land in it rather than falling off the end. Item numbers are shared, so a part keeps its number in whichever chunk shows it.",
+            vec![
+                opt("id", T::Id, "table id (default: the selection)"),
+                opt(
+                    "rows",
+                    T::Integer,
+                    "rows to keep here (default: as many as fit on the page)",
+                ),
+                opt("page", T::Id, "page for the continuation (default: the next page)"),
+            ],
+        ),
+        table_split,
+    );
+    r.add(
+        spec(
+            "table.set_rows",
+            "Table rows",
+            Edit,
+            "Which rows of the BOM a table shows: `start` (0 is the first) and `count`, or `count` null for every row from `start` to the end. Both null: the table shows every row again, and any continuation of it is left as it is.",
+            vec![
+                opt("ids", T::IdList, "table ids (default: the selection)"),
+                opt("start", T::Integer, "first row, 0-based"),
+                opt("count", T::Integer, "rows shown; null: to the end"),
+            ],
+        ),
+        table_set_rows,
+    );
+    r.add(
+        spec(
             "bom.save_template",
             "Save BOM template",
             Edit,
@@ -543,4 +575,129 @@ pub fn builtin_setup() -> BomSetup {
         columns: Vec::new(),
         filter: Vec::new(),
     }
+}
+
+// ---------------------------------------------------------- split
+
+/// The lines a table shows, as indices into the BOM, and the chunk of
+/// them it holds.
+fn table_rows(s: &Session, t: &kdraft_doc::Table, bom: &bom::Bom) -> (Vec<usize>, usize, usize) {
+    let filter = kdraft_render::table::bom_filter_of(t, s.doc()).to_vec();
+    let shown = kdraft_render::table::bom_rows(bom, &filter);
+    let (start, count) = t.rows.unwrap_or((0, shown.len()));
+    let start = start.min(shown.len());
+    let count = count.min(shown.len() - start);
+    (shown, start, count)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SplitArgs {
+    id: Option<String>,
+    rows: Option<usize>,
+    page: Option<String>,
+}
+
+fn table_split(s: &mut Session, a: SplitArgs) -> R<Outcome> {
+    let (pi, id) = crate::commands::one_id(s, a.id)?;
+    let Some(Item::Table(t)) = s.doc().pages[pi].item(&id).cloned() else {
+        return Err(EngineError::invalid(format!("item {id} is not a table")));
+    };
+    if t.kind != TableKind::Bom {
+        return Err(EngineError::invalid(
+            "only BOM tables are split across pages",
+        ));
+    }
+    let bom = s.effective_bom();
+    let (shown, start, count) = table_rows(s, &t, &bom);
+    if count < 2 {
+        return Err(EngineError::invalid(
+            "this table holds one row or none: there is nothing to split",
+        ));
+    }
+    // As many rows as fit under the table on its page, unless asked.
+    let keep = match a.rows {
+        Some(n) => n,
+        None => {
+            let style = kdraft_doc::Item::Table(t.clone()).effective_style(&s.doc().styles);
+            let th = style.text_height.unwrap_or(s.doc().styles.text_height);
+            let lines: Vec<&bom::BomLine> = shown[start..start + count]
+                .iter()
+                .map(|i| &bom.lines[*i])
+                .collect();
+            let heights = kdraft_doc::bom_line_heights(&lines, th);
+            let area = s
+                .drawing_area(pi)
+                .ok_or_else(|| EngineError::invalid("this page has no drawing area to measure"))?;
+            kdraft_doc::rows_that_fit(&heights, t.at.y, &area, th)
+        }
+    };
+    let keep = keep.clamp(1, count - 1);
+    // The continuation goes on the next page, or on the page asked for.
+    let target = match &a.page {
+        Some(p) => s
+            .page_index(&kdraft_doc::Id(p.clone()))
+            .ok_or_else(|| kdraft_doc::OpError::NoSuchPage(p.clone()))?,
+        None if pi + 1 < s.doc().pages.len() => pi + 1,
+        None => {
+            let title = match &s.doc().pages[pi].title {
+                Some(t) => format!("{t} (cont.)"),
+                None => "Bill of materials (cont.)".to_string(),
+            };
+            let size = s.doc().pages[pi].size.clone();
+            let page = kdraft_doc::Page::new(&title, size);
+            let d = kdraft_doc::ops::add_page(s.doc(), page, Some(pi + 1))?;
+            s.set_doc(d);
+            pi + 1
+        }
+    };
+    let mut cont = t.clone();
+    cont.id = kdraft_doc::Id::new_v4();
+    cont.rows = Some((start + keep, kdraft_doc::ROWS_REST));
+    // Item numbers live on one table; a continuation holds none.
+    cont.bom_items.clear();
+    cont.bom_source = None;
+    let cont_id = cont.id.0.clone();
+    {
+        let d = s.doc_mut();
+        if let Some(Item::Table(x)) = d.pages[pi].items.iter_mut().find(|i| i.id() == Some(&id)) {
+            x.rows = Some((start, keep));
+        }
+        d.pages[target].items.push(Item::Table(cont));
+    }
+    s.selection.items = vec![kdraft_doc::Id(cont_id.clone())];
+    s.selection.page = Some(s.doc().pages[target].id.clone());
+    Ok(Outcome::created([cont_id]).msg(format!(
+        "rows {}..{} stay here, the rest ({}) go on page {}",
+        start + 1,
+        start + keep,
+        count - keep,
+        target + 1
+    )))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RowsArgs {
+    ids: Option<Vec<String>>,
+    start: Option<usize>,
+    count: Option<usize>,
+}
+
+fn table_set_rows(s: &mut Session, a: RowsArgs) -> R<Outcome> {
+    let (pi, ids) = ids_arg(s, a.ids)?;
+    let rows = a
+        .start
+        .map(|start| (start, a.count.unwrap_or(kdraft_doc::ROWS_REST)));
+    let mut changed = Vec::new();
+    for id in &ids {
+        match item_mut(s, pi, id)? {
+            Item::Table(t) => {
+                t.rows = rows;
+                changed.push(id.clone());
+            }
+            _ => return Err(EngineError::invalid(format!("item {id} is not a table"))),
+        }
+    }
+    Ok(Outcome::changed(changed))
 }

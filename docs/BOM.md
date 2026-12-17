@@ -215,6 +215,37 @@ is never silent:
 Because the group keys change, the item numbers are carried over as
 described above.
 
+## Splitting a table across pages
+
+A BOM that outgrows its page is split into chunks: each table shows a
+range of the lines **it** would show, so a filtered table counts its own
+rows, not the whole BOM's.
+
+- `kdraft doc new` splits automatically, as many rows per page as fit
+  and as many columns of tables as the drawing area takes.
+- In the editor, **Split across pages** in the Table section (the
+  command `table.split`) keeps the rows that fit on this page and puts
+  the rest in a new table on the next page, adding a page when there is
+  none. The continuation takes the columns, the filter and the style
+  with it, and titles itself "(CONT.)" — with what it holds, for a
+  filtered table ("BILL OF MATERIALS - SMD (CONT.)").
+- `table.set_rows` sets a range by hand: `start` and `count`, or
+  `count` null for "to the end". Both null shows every line again
+  (**Show every row**).
+- Item numbers are shared across chunks, as across filtered tables, so
+  a part keeps its number wherever it shows.
+
+**What a split does when the lines change underneath.** A chunk is a
+range of row numbers, so lines added or removed before it shift what it
+holds. Two things keep that from going wrong quietly: the last chunk of
+a split is stored as `(rows 12 rest)` — to the end, however long the
+BOM gets — so nothing falls off the end; and `kdraft check` reports a
+table that then runs off its page (`table-overflow`, naming the split)
+and lines no table shows at all (`bom-overflow`). Splitting again after
+a board changes is one click; kdraft does not re-split by itself,
+because that would move rows under a drawing that may already be
+issued.
+
 ## Templates
 
 A **BOM template** is a named setup: the columns with their headings,
@@ -233,6 +264,8 @@ applied to two tables.
 ## Commands
 
 ```
+table.split            id, rows, page
+table.set_rows         ids, start, count
 table.set_columns      ids, columns: ["item", "qty", "field:MPN=PART NO"]
 table.set_filter       ids, filter: ["mount=smd", "dnp=no"]
 document.set_bom_field column: value|footprint, field: name | own | null

@@ -674,12 +674,14 @@ impl App {
                             self.cmd("item.set_kind", json!({ "kind": kinds[k] }));
                         }
                     });
-                    if let Some((start, n)) = t.rows {
+                    if t.kind == kdraft_doc::TableKind::Bom {
+                        self.bom_rows_row(ui, t);
+                    } else if let Some((start, n)) = t.rows {
                         ui.label(
                             egui::RichText::new(format!(
                                 "Rows {} to {} of a split table",
                                 start + 1,
-                                start + n
+                                start.saturating_add(n)
                             ))
                             .font(text::small()),
                         );

@@ -489,3 +489,198 @@ fn only_as_many_fields_as_kicad_cli_can_be_asked_for() {
     assert_eq!(f.len(), 6);
     assert_eq!(f[5], "Part Number");
 }
+
+#[test]
+fn a_bom_table_is_split_across_pages_and_the_tail_stays_the_tail() {
+    let (reg, mut s, a, b) = two_tables();
+    // The second table is in the way of this test's page counting.
+    reg.execute(&mut s, "item.remove", json!({ "ids": [b] }))
+        .unwrap();
+    let lines = s.effective_bom().lines.len();
+    assert!(lines >= 4, "the fixture has {lines} BOM lines");
+    let pages = s.doc().pages.len();
+    let page_of = |s: &Session, id: &str| {
+        s.doc()
+            .pages
+            .iter()
+            .position(|p| p.items.iter().any(|i| i.id().is_some_and(|x| x.0 == id)))
+            .unwrap()
+    };
+    let pi = page_of(&s, &a);
+    let out = reg
+        .execute(&mut s, "table.split", json!({ "id": a, "rows": 3 }))
+        .unwrap();
+    let cont = out.created[0].clone();
+    assert!(out.messages[0].contains("page"), "{:?}", out.messages);
+    // The continuation sits on the next page (a new one when there is
+    // none), and is selected.
+    assert_eq!(page_of(&s, &cont), pi + 1);
+    assert!(s.doc().pages.len() == pages || s.doc().pages.len() == pages + 1);
+    assert_eq!(s.selection.items, vec![kdraft_doc::Id(cont.clone())]);
+    let table = |s: &Session, id: &str| {
+        s.doc()
+            .pages
+            .iter()
+            .flat_map(|p| p.items.iter())
+            .find_map(|i| match i {
+                Item::Table(t) if t.id.0 == id => Some(t.clone()),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(table(&s, &a).rows, Some((0, 3)));
+    assert_eq!(table(&s, &cont).rows, Some((3, kdraft_doc::ROWS_REST)));
+    // The chunks tile: every line is shown once, and the check is happy.
+    let r = crate::check::check(&mut s);
+    let codes: Vec<&str> = r.findings.iter().map(|f| f.code).collect();
+    assert!(!codes.contains(&"bom-overflow"), "{codes:?}");
+
+    // The continuation ends the table, so a line added underneath lands
+    // in it rather than falling off the end.
+    reg.execute(
+        &mut s,
+        "document.set_bom_group",
+        json!({ "group": ["value", "footprint", "dnp", "mount"] }),
+    )
+    .unwrap();
+    let more = s.effective_bom().lines.len();
+    assert!(more >= lines);
+    let r = crate::check::check(&mut s);
+    let codes: Vec<&str> = r.findings.iter().map(|f| f.code).collect();
+    assert!(
+        !codes.contains(&"bom-overflow"),
+        "{codes:?} with {more} lines"
+    );
+
+    // Written and read back, `rest` and all.
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("d.kdraft");
+    s.save(Some(&p)).unwrap();
+    let text = std::fs::read_to_string(&p).unwrap();
+    assert!(text.contains("(rows 3 rest)"), "{text}");
+    let o = Session::open(&p).unwrap();
+    assert_eq!(table(&o, &cont).rows, Some((3, kdraft_doc::ROWS_REST)));
+
+    // Shown again as one table, and undone.
+    reg.execute(&mut s, "table.set_rows", json!({ "ids": [a] }))
+        .unwrap();
+    assert_eq!(table(&s, &a).rows, None);
+    s.undo().unwrap();
+    assert_eq!(table(&s, &a).rows, Some((0, 3)));
+    // A table of one row cannot be split.
+    reg.execute(
+        &mut s,
+        "table.set_rows",
+        json!({ "ids": [a], "start": 0, "count": 1 }),
+    )
+    .unwrap();
+    assert!(reg
+        .execute(&mut s, "table.split", json!({ "id": a }))
+        .is_err());
+}
+
+#[test]
+fn splitting_a_table_on_the_last_page_adds_one() {
+    let (reg, mut s, a, b) = two_tables();
+    reg.execute(&mut s, "item.remove", json!({ "ids": [b] }))
+        .unwrap();
+    // Move the table to a page of its own at the end.
+    let last = s.doc().pages.len() - 1;
+    let id = s.doc().pages[last].id.0.clone();
+    reg.execute(&mut s, "page.select", json!({ "page": id }))
+        .unwrap();
+    reg.execute(&mut s, "page.add", json!({ "title": "BOM tail" }))
+        .unwrap();
+    let page = s.doc().pages.last().unwrap().id.0.clone();
+    reg.execute(
+        &mut s,
+        "item.move_to_page",
+        json!({ "ids": [a], "page": page }),
+    )
+    .unwrap_or_default();
+    let pages = s.doc().pages.len();
+    let out = reg
+        .execute(&mut s, "table.split", json!({ "id": a, "rows": 2 }))
+        .unwrap();
+    assert_eq!(s.doc().pages.len(), pages + 1, "{:?}", out.messages);
+}
+
+#[test]
+fn the_split_takes_as_many_rows_as_fit_when_it_is_not_told() {
+    let (reg, mut s, a, b) = two_tables();
+    reg.execute(&mut s, "item.remove", json!({ "ids": [b] }))
+        .unwrap();
+    let out = reg
+        .execute(&mut s, "table.split", json!({ "id": a }))
+        .unwrap();
+    let cont = out.created[0].clone();
+    let rows = s
+        .doc()
+        .pages
+        .iter()
+        .flat_map(|p| p.items.iter())
+        .find_map(|i| match i {
+            Item::Table(t) if t.id.0 == a => t.rows,
+            _ => None,
+        })
+        .unwrap();
+    // The fixture's eight lines fit on an A3 page, so the split keeps
+    // all but the last row here and the rest follows.
+    assert!(rows.1 >= 1 && rows.1 < s.effective_bom().lines.len());
+    assert!(!cont.is_empty());
+}
+
+#[test]
+fn a_filtered_table_splits_by_its_own_rows() {
+    let (reg, mut s, a, b) = two_tables();
+    reg.execute(&mut s, "item.remove", json!({ "ids": [b] }))
+        .unwrap();
+    reg.execute(
+        &mut s,
+        "table.set_filter",
+        json!({ "ids": [a], "filter": ["mount=smd"] }),
+    )
+    .unwrap();
+    let bom = s.effective_bom();
+    let smd = kdraft_render::table::bom_rows(&bom, &["mount=smd".to_string()]);
+    assert!(smd.len() >= 3, "{} SMD lines", smd.len());
+    let out = reg
+        .execute(&mut s, "table.split", json!({ "id": a, "rows": 2 }))
+        .unwrap();
+    let cont = out.created[0].clone();
+    let table = |s: &Session, id: &str| {
+        s.doc()
+            .pages
+            .iter()
+            .flat_map(|p| p.items.iter())
+            .find_map(|i| match i {
+                Item::Table(t) if t.id.0 == id => Some(t.clone()),
+                _ => None,
+            })
+            .unwrap()
+    };
+    // The chunks count the table's own rows, not the whole BOM's, and
+    // the continuation keeps the filter.
+    assert_eq!(table(&s, &a).rows, Some((0, 2)));
+    assert_eq!(table(&s, &cont).filter, vec!["mount=smd"]);
+    let nums: Vec<usize> = (1..=bom.lines.len()).collect();
+    let first = kdraft_render::table::bom_table_for(
+        &bom,
+        &nums,
+        table(&s, &a).rows,
+        &kdraft_render::table::bom_default_columns(&bom),
+        &["mount=smd".to_string()],
+    );
+    let rest = kdraft_render::table::bom_table_for(
+        &bom,
+        &nums,
+        table(&s, &cont).rows,
+        &kdraft_render::table::bom_default_columns(&bom),
+        &["mount=smd".to_string()],
+    );
+    assert_eq!(first.rows.len(), 2);
+    assert_eq!(rest.rows.len(), smd.len() - 2);
+    // Both say what they hold; only the continuation says so.
+    assert!(first.title.contains("SMD") && !first.title.contains("CONT."));
+    assert!(rest.title.contains("SMD") && rest.title.contains("CONT."));
+}

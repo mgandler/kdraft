@@ -190,10 +190,13 @@ fn item_value(item: &Item) -> R<Value> {
             }
             push_opt_str(&mut o, "style", &t.style);
             if let Some((a, n)) = t.rows {
-                o.push(node(
-                    "rows",
-                    vec![Value::int(a as i64), Value::int(n as i64)],
-                ));
+                // `rest`: to the end of the table, however long it gets.
+                let count = if n == crate::ROWS_REST {
+                    Value::sym("rest")
+                } else {
+                    Value::int(n as i64)
+                };
+                o.push(node("rows", vec![Value::int(a as i64), count]));
             }
             if !t.bom_items.is_empty() {
                 let mut items: Vec<Value> = Vec::new();
@@ -838,7 +841,10 @@ fn read_table(n: Node<'_>) -> R<Table> {
                 "style" => t.style = Some(s1(c)?),
                 "rows" => {
                     let a = usize::try_from(c.i64_at(1)?).unwrap_or(0);
-                    let k = usize::try_from(c.i64_at(2)?).unwrap_or(0);
+                    let k = match c.str_at(2)?.as_ref() {
+                        "rest" => crate::ROWS_REST,
+                        _ => usize::try_from(c.i64_at(2)?).unwrap_or(0),
+                    };
                     t.rows = Some((a, k));
                 }
                 "items" => {

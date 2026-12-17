@@ -177,3 +177,54 @@ fn the_field_lists_can_be_searched() {
     h.run_steps(2);
     assert!(h.state().bom_cols_search.is_empty());
 }
+
+/// The Table section offers the split where the user is already looking.
+#[test]
+fn a_bom_table_is_split_from_the_inspector() {
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().open_at_start(board().to_path_buf());
+    wait(&mut h, "document", |a| a.s.board().is_some());
+    h.run_steps(2);
+    let id = bom_table(h.state());
+    let page = h
+        .state()
+        .s
+        .doc()
+        .pages
+        .iter()
+        .position(|p| {
+            p.items
+                .iter()
+                .any(|i| i.id() == Some(&kdraft_doc::Id(id.clone())))
+        })
+        .unwrap();
+    h.state_mut().cmd("page.select", json!({ "index": page }));
+    h.state_mut().cmd("select.set", json!({ "ids": [id] }));
+    h.run_steps(3);
+    h.get_by_label(S::BOM_ROWS_LABEL);
+    let pages = h.state().s.doc().pages.len();
+    h.get_by_label(S::BOM_SPLIT).click();
+    h.run_steps(3);
+    // A continuation table exists, ends the table, and is selected.
+    let tables: Vec<kdraft_doc::Table> = h
+        .state()
+        .s
+        .doc()
+        .pages
+        .iter()
+        .flat_map(|p| p.items.iter())
+        .filter_map(|i| match i {
+            Item::Table(t) if t.kind == TableKind::Bom => Some(t.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tables.len(), 2);
+    assert!(tables
+        .iter()
+        .any(|t| t.rows.is_some_and(|(_, n)| n == kdraft_doc::ROWS_REST)));
+    assert!(h.state().s.doc().pages.len() >= pages);
+    // And shown whole again.
+    h.get_by_label(S::BOM_ROWS_ALL).click();
+    h.run_steps(2);
+}

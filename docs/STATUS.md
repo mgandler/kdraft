@@ -1477,6 +1477,33 @@ performance problem with the sidebar for the table."
   one inspector frame 26.5 ms -> 0.15 ms. `Bom::fields()` was 0.05 ms
   and not the problem.
 
+## Splitting a BOM table across pages (2026-12-17)
+
+The user asked "how can i split tables accross pages?" and the answer
+was that he could not: `Table.rows` existed, `doc new` used it and the
+file format carried it, but no command or button set it, so a BOM that
+outgrew its page in the editor could only be split by hand-editing the
+`.kdraft`.
+
+- `table.split` keeps the rows that fit under the table on its page (or
+  `rows` of them) and puts the rest on the next page, adding one when
+  there is none; the continuation keeps the columns, filter and style,
+  and is selected afterwards. `table.set_rows` sets or clears a range.
+- The chunks count the table's **own** rows, so a filtered table splits
+  by what it shows. The continuation is stored as `(rows 12 rest)` --
+  to the end, however long the BOM gets -- so lines added later land in
+  it instead of falling off the end. `ROWS_REST` reads and writes as
+  the symbol `rest`.
+- The Table section shows the range with **Split across pages** and
+  **Show every row**, and the `table-overflow` and `bom-overflow`
+  findings name the action instead of describing it.
+- Checked on a synthetic 420-footprint board (kdraft's own, generated
+  for the measurement): one 80-line table overflowing its page, split
+  twice, gives 33/28/rest -- the same chunks `doc new` computes -- and
+  `kdraft check` goes from one `table-overflow` to none. The
+  continuation page reads "BILL OF MATERIALS (FROM PCB) (CONT.)" with
+  the item numbers carrying on.
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and

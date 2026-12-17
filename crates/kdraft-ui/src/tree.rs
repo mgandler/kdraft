@@ -48,7 +48,13 @@ pub fn default_name(it: &Item) -> String {
                 _ => "Table",
             };
             match t.rows {
-                Some((start, n)) => format!("{base} rows {}-{}", start + 1, start + n),
+                // `n` may be "to the end" (`kdraft_doc::ROWS_REST`).
+                Some((start, n)) if n == kdraft_doc::ROWS_REST => {
+                    format!("{base} rows {}-", start + 1)
+                }
+                Some((start, n)) => {
+                    format!("{base} rows {}-{}", start + 1, start.saturating_add(n))
+                }
                 None => base.into(),
             }
         }

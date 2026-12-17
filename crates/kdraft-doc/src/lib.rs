@@ -361,6 +361,41 @@ fn est_width(chars: usize, th: f64) -> f64 {
 }
 
 /// Height of BOM rows (title and header rows not included).
+/// Height of each of `lines` in a BOM table, mm (a line wraps its
+/// references over several text lines when there are many).
+pub fn bom_line_heights(lines: &[&kdraft_board::bom::BomLine], th: f64) -> Vec<f64> {
+    lines
+        .iter()
+        .map(|l| {
+            let n = kdraft_board::bom::wrap_refs(&l.refs, kdraft_board::bom::REF_WRAP_CHARS).len();
+            table_row_height(th) + (n.max(1) - 1) as f64 * table_line_height(th)
+        })
+        .collect()
+}
+
+/// How many rows of `heights` fit between `top` and the bottom of
+/// `area`, with room for the title, the header and the total row. At
+/// least one: a table of one row that does not fit is still one row.
+pub fn rows_that_fit(heights: &[f64], top: f64, area: &BBox, th: f64) -> usize {
+    let row = table_row_height(th);
+    let mut used = 3.0 * row;
+    let space = (area.max.y - top).max(0.0);
+    let mut n = 0;
+    for h in heights {
+        if n > 0 && used + h > space {
+            break;
+        }
+        used += h;
+        n += 1;
+    }
+    n.max(1)
+}
+
+/// A row count meaning "every line from the start of this chunk":
+/// written `(rows 12 rest)`, so a chunk that ends a table keeps ending
+/// it when the BOM grows.
+pub const ROWS_REST: usize = usize::MAX;
+
 fn bom_row_heights(bom: &kdraft_board::bom::Bom, th: f64) -> Vec<f64> {
     bom.lines
         .iter()
