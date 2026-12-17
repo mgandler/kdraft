@@ -150,6 +150,7 @@ mod tests {
             drill_marks: None,
             render: None,
             assembly: Default::default(),
+            label: Default::default(),
             extra: vec![],
         };
         let board = BBox {

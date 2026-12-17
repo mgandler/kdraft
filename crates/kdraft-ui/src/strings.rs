@@ -24,6 +24,14 @@ pub const PLOT_ODB_SHORT: &str = "From the job's features";
 pub const PLOT_ODB: &str = "Drawn from the job's features (plotting needs a KiCad board)";
 pub const SECTION_NO_VIEW: &str = "Start the cutting line on a model view";
 
+// A view's name
+pub const VIEW_NAME: &str = "Name";
+pub const VIEW_NAME_SHOW: &str = "Show";
+pub const VIEW_NAME_HINT: &str =
+    "The name under the view (\"ASSEMBLY TOP   SCALE 2:1\"); drag it on the page to move it";
+pub const VIEW_NAME_RESET: &str = "Reset position";
+pub const VIEW_NAME_RESET_HINT: &str = "Put the name back under the middle of the view";
+
 // Pictures
 pub const IMAGE_PLACE: &str = "Click on the page to place the picture (its centre)";
 pub const IMAGE_SECTION: &str = "Image";

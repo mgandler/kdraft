@@ -403,6 +403,22 @@ pub(crate) fn register(r: &mut Registry) {
     );
     r.add(
         spec(
+            "view.set_label",
+            "View name",
+            Edit,
+            "The name a view draws under it (\"ASSEMBLY TOP   SCALE 2:1\"): shown or hidden, and moved from where it sits by default. The text itself comes from the view's kind and scale.",
+            vec![
+                ids(),
+                opt("show", T::Bool, "draw the name"),
+                opt("offset", T::Point, "where the name sits, mm from its default place"),
+                opt("by", T::Point, "move the name by this much, mm"),
+                opt("reset", T::Bool, "put the name back in its default place"),
+            ],
+        ),
+        view_set_label,
+    );
+    r.add(
+        spec(
             "item.set_kind",
             "Set kind",
             Edit,
@@ -792,6 +808,44 @@ pub(crate) fn item_mut<'a>(s: &'a mut Session, pi: usize, id: &Id) -> R<&'a mut 
 }
 
 /// Applies `f` to every selected view; error if none is a view.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LabelArgs {
+    ids: Option<Vec<String>>,
+    show: Option<bool>,
+    offset: Option<P2>,
+    by: Option<P2>,
+    reset: Option<bool>,
+}
+
+fn view_set_label(s: &mut Session, a: LabelArgs) -> R<Outcome> {
+    if a.offset.is_some() && a.by.is_some() {
+        return Err(EngineError::invalid("give offset or by, not both"));
+    }
+    let offset = a.offset.map(p).transpose()?;
+    let by = a.by.map(p).transpose()?;
+    if a.show.is_none() && offset.is_none() && by.is_none() && a.reset != Some(true) {
+        return Err(EngineError::invalid(
+            "nothing to change: give show, offset, by or reset",
+        ));
+    }
+    each_view(s, a.ids.clone(), &|v| {
+        if a.reset == Some(true) {
+            v.label.offset = Point::ORIGIN;
+        }
+        if let Some(o) = offset {
+            v.label.offset = o;
+        }
+        if let Some(d) = by {
+            v.label.offset = Point::new(v.label.offset.x + d.x, v.label.offset.y + d.y);
+        }
+        if let Some(b) = a.show {
+            v.label.show = b;
+        }
+        Ok(())
+    })
+}
+
 fn each_view(
     s: &mut Session,
     ids: Option<Vec<String>>,
@@ -1247,6 +1301,7 @@ fn item_add_view(s: &mut Session, a: AddViewArgs) -> R<Outcome> {
         drill_marks,
         render: None,
         assembly: Default::default(),
+        label: Default::default(),
         extra: vec![],
     };
     let mut v = v;

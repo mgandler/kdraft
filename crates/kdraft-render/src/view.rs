@@ -55,6 +55,18 @@ impl ViewMap {
     }
 }
 
+/// Gap between a view's content and its name, sheet mm.
+pub const LABEL_GAP: f64 = 1.5;
+
+/// Where a view's name is drawn (the top-centre of the text): `under` is
+/// the point it sits at by default, the view's own offset moves it.
+/// `None` when the name is hidden.
+pub fn label_at(v: &View, under: Point) -> Option<Point> {
+    v.label
+        .show
+        .then(|| Point::new(under.x + v.label.offset.x, under.y + v.label.offset.y))
+}
+
 /// `2:1`, `1:2`, `1:1`.
 pub fn ratio(scale: f64) -> String {
     scale_label(scale).trim_start_matches("SCALE ").to_string()
@@ -100,6 +112,7 @@ mod tests {
             drill_marks: None,
             render: None,
             assembly: Default::default(),
+            label: Default::default(),
             extra: Vec::new(),
         }
     }

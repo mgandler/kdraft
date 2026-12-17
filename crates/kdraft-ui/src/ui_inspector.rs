@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use crate::app::App;
 use crate::icons::Icon;
+use crate::strings as S;
 use crate::theme::text;
 use crate::widgets::{self as w, FieldEdit, Lead, NumberField, Seg};
 
@@ -1074,6 +1075,7 @@ impl App {
                 );
             });
         }
+        self.view_name_row(ui, v);
         if !self.section(ui, "render3d", "3D view") {
             return;
         }
@@ -1196,10 +1198,35 @@ impl App {
         );
     }
 
+    /// The "Name" row of a view: show or hide the name under it, and put
+    /// it back where it belongs after it was dragged.
+    fn view_name_row(&mut self, ui: &mut egui::Ui, v: &kdraft_doc::View) {
+        let id = v.id.0.clone();
+        let (show, moved) = (v.label.show, v.label.moved());
+        ui.horizontal(|ui| {
+            Self::label_row(ui, S::VIEW_NAME);
+            let mut on = show;
+            if ui
+                .checkbox(&mut on, S::VIEW_NAME_SHOW)
+                .on_hover_text(S::VIEW_NAME_HINT)
+                .changed()
+            {
+                self.cmd("view.set_label", json!({ "ids": [id], "show": on }));
+            }
+            if w::button(ui, None, S::VIEW_NAME_RESET, false, moved)
+                .on_hover_text(S::VIEW_NAME_RESET_HINT)
+                .clicked()
+            {
+                self.cmd("view.set_label", json!({ "ids": [id], "reset": true }));
+            }
+        });
+    }
+
     fn view_sections(&mut self, ui: &mut egui::Ui, v: &kdraft_doc::View) {
         if v.kind == ViewKind::Model {
             if self.section(ui, "scale1", "Scale") {
                 self.scale_row(ui, Some(v.scale));
+                self.view_name_row(ui, v);
             }
             self.model_view_section(ui, v);
             return;
@@ -1239,6 +1266,7 @@ impl App {
                     );
                 }
             });
+            self.view_name_row(ui, v);
         }
         if self.section(ui, "view", "View") {
             ui.horizontal(|ui| {

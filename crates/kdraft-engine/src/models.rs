@@ -518,7 +518,7 @@ impl kdraft_render::page::ModelDrawer for Drawer {
         if let Some(sec) = self.set.section_of(v) {
             // A section draws its own shaded picture, of what lies beyond
             // the plane; the whole model's would show through its gaps.
-            let (o, w) = draw_section(&l, &mv, &nodes, &sec, &map, styles, v.scale);
+            let (o, w) = draw_section(&l, v, &mv, &nodes, &sec, &map, styles, v.scale);
             out.extend(o);
             warnings.extend(w);
             out.extend(cutting_lines(&self.set, v, &map, styles).0);
@@ -567,13 +567,18 @@ impl kdraft_render::page::ModelDrawer for Drawer {
                 mv.orientation.to_uppercase(),
                 kdraft_render::view::scale_label(v.scale)
             );
-            out.push(kdraft_render::page::text(
-                &label,
-                Point::new(b.center().x, b.max.y + 1.5),
-                styles.text_height,
-                HAlign::Center,
-                VAlign::Top,
-            ));
+            if let Some(at) = kdraft_render::view::label_at(
+                v,
+                Point::new(b.center().x, b.max.y + kdraft_render::view::LABEL_GAP),
+            ) {
+                out.push(kdraft_render::page::text(
+                    &label,
+                    at,
+                    styles.text_height,
+                    HAlign::Center,
+                    VAlign::Top,
+                ));
+            }
         }
         out.extend(cuts);
         (out, warnings)
@@ -630,8 +635,10 @@ pub fn section_result(
 /// A section view: shaded picture (shaded styles), cut faces filled
 /// (shaded styles) and hatched, the visible (and hidden) lines of what
 /// remains, the label "SECTION A-A".
+#[allow(clippy::too_many_arguments)]
 fn draw_section(
     l: &Loaded,
+    v: &View,
     mv: &ModelView,
     nodes: &[usize],
     sec: &ResolvedSection,
@@ -737,17 +744,22 @@ fn draw_section(
         }
     }
     let b = map.map.frame;
-    out.push(kdraft_render::page::text(
-        &format!(
-            "SECTION {0}-{0}  {1}",
-            sec.letter,
-            kdraft_render::view::scale_label(scale)
-        ),
-        Point::new(b.center().x, b.max.y + 1.5),
-        styles.text_height,
-        HAlign::Center,
-        VAlign::Top,
-    ));
+    if let Some(at) = kdraft_render::view::label_at(
+        v,
+        Point::new(b.center().x, b.max.y + kdraft_render::view::LABEL_GAP),
+    ) {
+        out.push(kdraft_render::page::text(
+            &format!(
+                "SECTION {0}-{0}  {1}",
+                sec.letter,
+                kdraft_render::view::scale_label(scale)
+            ),
+            at,
+            styles.text_height,
+            HAlign::Center,
+            VAlign::Top,
+        ));
+    }
     (out, warnings)
 }
 

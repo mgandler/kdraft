@@ -18,7 +18,7 @@ use crate::import;
 use crate::native::{self, Content};
 use crate::sheet;
 use crate::table::{self, TableStyle};
-use crate::view::{scale_label, ViewMap};
+use crate::view::{label_at, scale_label, ViewMap, LABEL_GAP};
 
 /// Label put on views drawn by the native renderer.
 pub const NATIVE_NOTE: &str = "NATIVE PREVIEW (board model, not kicad-cli plot output)";
@@ -434,13 +434,15 @@ fn render_3d_view(
     } else {
         "3D VIEW (NOT TO SCALE)".to_string()
     };
-    out.push(text(
-        &what,
-        Point::new(f.center().x, label_y + 1.5),
-        doc.styles.text_height,
-        HAlign::Center,
-        VAlign::Top,
-    ));
+    if let Some(at) = label_at(v, Point::new(f.center().x, label_y + LABEL_GAP)) {
+        out.push(text(
+            &what,
+            at,
+            doc.styles.text_height,
+            HAlign::Center,
+            VAlign::Top,
+        ));
+    }
     (out, warnings)
 }
 
@@ -448,6 +450,20 @@ fn render_3d_view(
 /// them ("LAYER F.Cu"). Edge.Cuts is left out when it accompanies other
 /// layers (it is the outline in nearly every layer view); more than three
 /// are counted ("LAYERS F.Cu, In1.Cu, In2.Cu +5").
+/// What a view calls itself, without the scale ("ASSEMBLY TOP",
+/// "LAYER F.Cu"). Model and section views name themselves (`models.rs`).
+pub fn view_name(v: &View) -> String {
+    match (&v.kind, v.side) {
+        (ViewKind::Assembly, ViewSide::Front) => "ASSEMBLY TOP".to_string(),
+        (ViewKind::Assembly, ViewSide::Back) => "ASSEMBLY BOTTOM (VIEWED FROM BOTTOM)".to_string(),
+        (ViewKind::Drill, _) => "DRILL DRAWING".to_string(),
+        (ViewKind::Fabrication, _) => "FABRICATION".to_string(),
+        (ViewKind::Layer, side) => layer_view_name(&v.layers, side),
+        (k, ViewSide::Back) => format!("{} (BOTTOM)", k.as_str().to_uppercase()),
+        (k, ViewSide::Front) => k.as_str().to_uppercase(),
+    }
+}
+
 pub fn layer_view_name(layers: &[String], side: ViewSide) -> String {
     let named: Vec<&str> = if layers.len() > 1 {
         layers
@@ -727,22 +743,16 @@ fn render_view(
             invisible: false,
         }));
     }
-    let name = match (&v.kind, v.side) {
-        (ViewKind::Assembly, ViewSide::Front) => "ASSEMBLY TOP".to_string(),
-        (ViewKind::Assembly, ViewSide::Back) => "ASSEMBLY BOTTOM (VIEWED FROM BOTTOM)".to_string(),
-        (ViewKind::Drill, _) => "DRILL DRAWING".to_string(),
-        (ViewKind::Fabrication, _) => "FABRICATION".to_string(),
-        (ViewKind::Layer, side) => layer_view_name(&v.layers, side),
-        (k, ViewSide::Back) => format!("{} (BOTTOM)", k.as_str().to_uppercase()),
-        (k, ViewSide::Front) => k.as_str().to_uppercase(),
-    };
+    let name = view_name(v);
     let th = doc.styles.text_height;
-    out.push(text(
-        &format!("{name}   {}", scale_label(v.scale)),
-        Point::new(map.frame.center().x, clip.max.y + 1.5),
-        th,
-        HAlign::Center,
-        VAlign::Top,
-    ));
+    if let Some(at) = label_at(v, Point::new(map.frame.center().x, clip.max.y + LABEL_GAP)) {
+        out.push(text(
+            &format!("{name}   {}", scale_label(v.scale)),
+            at,
+            th,
+            HAlign::Center,
+            VAlign::Top,
+        ));
+    }
     (out, warnings)
 }

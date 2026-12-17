@@ -160,6 +160,19 @@ degrees):
   of the same view (the anchor under the pointer is marked and named);
   drag the text handle along the dimension line.
 - Callouts: drag the balloon; drag the anchored end onto another anchor.
+- Views: the name under a view ("ASSEMBLY TOP   SCALE 2:1", "SECTION A-A
+  SCALE 1:1", "LAYER F.Cu   SCALE 2:1") has a handle of its own. Drag it
+  to put the name somewhere else; the view itself stays where it is, and
+  the drag is one undo step. The inspector's Name row (in Scale and
+  rotation, Scale, or the 3D view's size section) has a "Show" tick and
+  "Reset position", which is enabled once the name was moved. A hidden
+  name leaves no gap: nothing else moves up into its place, and the
+  view's own box is unchanged either way, because the name has never been
+  part of it (alignment, distribution and links measure the view's
+  content). A name dragged out of the drawing area is reported in Issues
+  ("the view's name was moved outside the drawing area"). The text
+  itself comes from the view's kind and scale and cannot be changed, and
+  the document style decides its size and font.
 
 ## Styles and colours
 

@@ -460,6 +460,31 @@ fn drill_marks_round_trip_and_defaults() {
 }
 
 #[test]
+fn view_name_options_round_trip_and_default() {
+    // A file written before names could be moved: nothing about the name,
+    // and it is shown where it always was.
+    let text = "(kdraft (version 1) (source (board \"b.kicad_pcb\"))\n  (page (id \"p\") (size A4 297 210)\n    (view (id \"v1\") (kind fabrication) (side front) (scale 1) (at 0 0) (layers Edge.Cuts))\n    (view (id \"v2\") (kind assembly) (side front) (scale 1) (at 0 0) (layers F.Fab) (label (show no)))\n    (view (id \"v3\") (kind drill) (side front) (scale 1) (at 0 0) (layers Edge.Cuts) (label (offset 4 -2.5) (colour \"later\")))))\n";
+    let d = Document::parse(text).unwrap();
+    let v: Vec<_> = d.pages[0].views().collect();
+    assert_eq!(v[0].label, ViewLabel::default());
+    assert!(v[0].label.show && !v[0].label.moved() && v[0].label.is_default());
+    assert!(!v[1].label.show);
+    assert!(v[2].label.show);
+    assert_eq!(v[2].label.offset, Point::new(4.0, -2.5));
+    assert!(v[2].label.moved());
+    let out = d.to_text().unwrap();
+    // Written only where it is not the default; what kdraft does not know
+    // is kept for later.
+    assert_eq!(out.matches("(label").count(), 2, "{out}");
+    assert!(
+        out.contains("(show no)") && out.contains("(offset 4 -2.5)"),
+        "{out}"
+    );
+    assert!(out.contains("(colour \"later\")"), "{out}");
+    assert_eq!(Document::parse(&out).unwrap(), d);
+}
+
+#[test]
 fn dimensions_styles_and_anchors_round_trip() {
     let a = parse_anchor("(outline-edge 3)").unwrap();
     assert_eq!(a, Anchor::OutlineEdge(3));

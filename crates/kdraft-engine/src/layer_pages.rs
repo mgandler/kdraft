@@ -290,6 +290,7 @@ pub fn plan(s: &mut Session, a: &LayerPagesArgs) -> R<Plan> {
                 drill_marks: Some(DrillMarks::default_for(&ViewKind::Layer)),
                 render: None,
                 assembly: Default::default(),
+                label: Default::default(),
                 extra: vec![],
             };
             (

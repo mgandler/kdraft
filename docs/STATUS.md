@@ -1208,6 +1208,47 @@ tests, CLI exports and headless editor screenshots.
   next step for the STEP side), embedded fonts are listed but not used,
   and kdraft never writes embedded files. See `docs/EMBEDDED.md`.
 
+## Moving and hiding a view's name (2026-12-17)
+
+Every view draws its name and scale under it; that name can now be moved
+or switched off, per view. Nobody has used it by hand; checked here with
+tests, CLI exports and the headless editor.
+
+- `(view ... (label (show no) (offset 4 -2.5)))`, written only when it is
+  not the default (shown, in its usual place), so every existing file
+  reads and writes unchanged. Unknown children of `(label ...)` are kept,
+  leaving room for a text of one's own later.
+- All four kinds of name obey it: board and layer views, 3D views, model
+  views and section views (`page.rs` and `models.rs` go through
+  `kdraft_render::view::label_at`).
+- Command `view.set_label` (ids, show, offset, by, reset), undoable, in
+  `kdraft cmd list`.
+- Editor: the name has a handle of its own; dragging it moves the name
+  alone, one undo step, snapping as elsewhere. The inspector's Name row
+  has Show and Reset position (enabled once moved).
+- Bounds: a view's box never included its name (alignment, distribution,
+  links and the off-the-sheet check all measure the view's content), and
+  that has not changed, so hiding a name leaves no gap and moving one
+  does not drag the view's box along. Because the box does not follow it,
+  a name moved out of the drawing area would go unnoticed, so `check`
+  reports it (`view-name-outside`).
+- `kdraft_engine::bounds::view_label` says where a name sits (for the
+  editor's handle), worked out as the renderer does: centred under the
+  view's frame plus the offset. For a plotted view whose layers reach
+  past the frame (silkscreen outside the board) the drawn name sits a
+  little lower, because that extent is only known after kicad-cli has
+  plotted; the grab area is then a few millimetres off, which costs a
+  second attempt at grabbing, not a wrong result (the drag applies a
+  delta).
+- Not done: the text itself cannot be changed, and its size and font come
+  from the document style, as before.
+- Tests: document round trip (old form, hidden, moved, unknown parts
+  kept), drawing (name there, gone, moved by a known amount) for board,
+  model and section views, the measured geometry against the drawn text,
+  bounds unchanged when hidden or moved, the command with undo and its
+  errors, the check finding, and a kittest (drag the name, the view stays,
+  one undo step, Reset position, Show).
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and

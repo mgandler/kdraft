@@ -450,3 +450,77 @@ mod tests {
         assert!(b.width() > 20.0 && b.height() > 10.0, "{b:?}");
     }
 }
+
+/// A view's name as drawn: where it sits and how much room it takes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LabelGeom {
+    /// The text's top-centre (what the renderer draws at).
+    pub at: Point,
+    pub text: String,
+    pub bbox: BBox,
+}
+
+impl LabelGeom {
+    pub fn hit(&self, p: Point, tol: f64) -> bool {
+        p.x >= self.bbox.min.x - tol
+            && p.x <= self.bbox.max.x + tol
+            && p.y >= self.bbox.min.y - tol
+            && p.y <= self.bbox.max.y + tol
+    }
+}
+
+/// Where a view's name is drawn, or `None` when it is hidden.
+///
+/// The place is worked out as the renderer does: centred under the view's
+/// frame, moved by the view's label offset. A plotted view whose layers
+/// reach past the frame (silkscreen outside the board) draws its name a
+/// little lower than this says, because that extent is only known once
+/// kicad-cli has plotted; the editor uses this to find and show the name,
+/// not to draw it.
+pub fn view_label(v: &kdraft_doc::View, ctx: &BoundsCtx<'_>) -> Option<LabelGeom> {
+    let bb = board_box(ctx.board);
+    let frame = if v.kind == kdraft_doc::ViewKind::Render3d {
+        render3d_bounds(v, bb, ctx.renders)
+    } else {
+        ViewMap::new(v, bb).frame
+    };
+    let at = kdraft_render::view::label_at(
+        v,
+        Point::new(
+            frame.center().x,
+            frame.max.y + kdraft_render::view::LABEL_GAP,
+        ),
+    )?;
+    let text = view_label_text(v, ctx);
+    let th = ctx.styles.text_height;
+    let w = ctx.fonts.width(&text, th, false);
+    Some(LabelGeom {
+        at,
+        text,
+        bbox: BBox {
+            min: Point::new(at.x - w / 2.0, at.y),
+            max: Point::new(at.x + w / 2.0, at.y + th),
+        },
+    })
+}
+
+/// The text a view's name shows, as the renderer builds it.
+fn view_label_text(v: &kdraft_doc::View, ctx: &BoundsCtx<'_>) -> String {
+    let scale = kdraft_render::view::scale_label(v.scale);
+    if let Some(mv) = v.model_view() {
+        return match v.section() {
+            Some(sec) => format!("SECTION {0}-{0}  {1}", sec.letter, scale),
+            None => format!("{}  {scale}", mv.orientation.to_uppercase()),
+        };
+    }
+    if v.kind == kdraft_doc::ViewKind::Render3d {
+        let o = v.render3d();
+        return if o.to_scale() {
+            format!("3D VIEW ({})   {scale}", o.side.to_uppercase())
+        } else {
+            "3D VIEW (NOT TO SCALE)".to_string()
+        };
+    }
+    let _ = ctx;
+    format!("{}   {scale}", kdraft_render::page::view_name(v))
+}

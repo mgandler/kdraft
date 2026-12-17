@@ -616,6 +616,7 @@ mod tests {
             drill_marks: None,
             render: None,
             assembly: Default::default(),
+            label: Default::default(),
             extra: Vec::new(),
         };
         let mut detail = view.clone();
@@ -699,6 +700,7 @@ mod tests {
             drill_marks: None,
             render: None,
             assembly: Default::default(),
+            label: Default::default(),
             extra: vec![],
         };
         let board = BBox {

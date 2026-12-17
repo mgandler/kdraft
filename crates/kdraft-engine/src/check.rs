@@ -605,6 +605,35 @@ pub fn check(s: &mut Session) -> Report {
                     });
                 }
             }
+            // A name that was moved out of the drawing area: the view's
+            // own box does not cover it, so it is checked on its own.
+            if let (Item::View(v), Some(a)) = (it, area) {
+                if v.label.moved() {
+                    let ctx = crate::bounds::BoundsCtx {
+                        bom: None,
+                        doc: Some(&inputs.doc),
+                        board: Some(&board),
+                        fonts: &inputs.fonts,
+                        styles: &inputs.doc.styles,
+                        mode: crate::bounds::BoundsMode::Frame,
+                        renders: Some(&inputs.renders),
+                    };
+                    if let Some(l) = crate::bounds::view_label(v, &ctx) {
+                        if extends_outside(&l.bbox, &a, strip.as_ref()) {
+                            out.push(Finding {
+                                severity: Severity::Warning,
+                                code: "view-name-outside",
+                                page: pn,
+                                item: Some(id.clone()),
+                                message: format!(
+                                    "the view's name was moved outside the drawing area ({:.1}, {:.1} mm)",
+                                    l.at.x, l.at.y
+                                ),
+                            });
+                        }
+                    }
+                }
+            }
             boxes.push((id, e, it));
         }
         // Overlaps, except a dimension or callout with its own view.

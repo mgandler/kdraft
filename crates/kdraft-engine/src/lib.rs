@@ -56,3 +56,5 @@ mod tests_odb;
 mod tests_palette;
 #[cfg(all(test, feature = "step"))]
 mod tests_step;
+#[cfg(test)]
+mod tests_view_name;

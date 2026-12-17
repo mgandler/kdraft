@@ -165,6 +165,17 @@ fn item_value(item: &Item) -> R<Value> {
             if !v.assembly.is_empty() {
                 o.push(assembly_value(&v.assembly)?);
             }
+            if !v.label.is_default() {
+                let mut l = Vec::new();
+                if !v.label.show {
+                    l.push(node("show", vec![Value::sym("no")]));
+                }
+                if v.label.moved() {
+                    l.push(point_node("offset", v.label.offset)?);
+                }
+                l.extend(v.label.extra.iter().cloned());
+                o.push(node("label", l));
+            }
             o.extend(v.extra.iter().cloned());
         }
         Item::Table(t) => {
@@ -556,6 +567,7 @@ fn read_view(n: Node<'_>) -> R<View> {
         drill_marks: None,
         render: None,
         assembly: AssemblyOptions::default(),
+        label: ViewLabel::default(),
         extra: Vec::new(),
     };
     let mut extra = Vec::new();
@@ -574,6 +586,7 @@ fn read_view(n: Node<'_>) -> R<View> {
         "drill_marks",
         "render",
         "assembly",
+        "label",
     ];
     Fields::new(n).each(
         &known,
@@ -610,6 +623,7 @@ fn read_view(n: Node<'_>) -> R<View> {
                 "drill_marks" => v.drill_marks = Some(DrillMarks::parse(&s1(c)?)),
                 "render" => v.render = Some(RenderMode::parse(&s1(c)?)),
                 "assembly" => v.assembly = read_assembly(c)?,
+                "label" => v.label = read_view_label(c)?,
                 _ => {}
             }
             Ok(())
@@ -619,6 +633,26 @@ fn read_view(n: Node<'_>) -> R<View> {
     v.id = require_id(id, "view", n)?;
     v.extra = extra;
     Ok(v)
+}
+
+/// `(label (show no) (offset 3 -2))`; both parts optional.
+fn read_view_label(n: Node<'_>) -> R<ViewLabel> {
+    let mut l = ViewLabel::default();
+    let mut extra = Vec::new();
+    Fields::new(n).each(
+        &["show", "offset"],
+        |h, c| {
+            match h {
+                "show" => l.show = yes(c)?,
+                "offset" => l.offset = pt(c)?,
+                _ => {}
+            }
+            Ok(())
+        },
+        &mut extra,
+    )?;
+    l.extra = extra;
+    Ok(l)
 }
 
 fn read_assembly(n: Node<'_>) -> R<AssemblyOptions> {

@@ -471,6 +471,7 @@ impl Document {
             parent: None,
             style: None,
             frame: false,
+            label: ViewLabel::default(),
             extra: Vec::new(),
         };
         let mut fab = Page::new("Fabrication", size.clone());

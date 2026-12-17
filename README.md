@@ -97,7 +97,9 @@ by a person; `docs/PLAN.md` holds the architecture and the roadmap.
   a board handed over alone brings its sheet with it) or your own
   `.kicad_wks` (`docs/EMBEDDED.md`). Pages are reordered by dragging;
   items align, distribute and snap (0.5 mm grid, anchors of other items).
-- **Views of the board.** Fabrication, assembly top and bottom (reference
+- **Views of the board.** Every view draws its name and scale under it
+  ("ASSEMBLY TOP   SCALE 2:1"); the name can be dragged somewhere else or
+  switched off per view. Fabrication, assembly top and bottom (reference
   designators placed without overlaps), drill drawing with one symbol per
   tool, single-layer views, and 3D views rendered by KiCad. With
   `kicad-cli` installed, views are KiCad's own plots; without it, kdraft

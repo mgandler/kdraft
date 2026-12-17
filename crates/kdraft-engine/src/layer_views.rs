@@ -217,6 +217,7 @@ pub fn run(s: &mut Session, a: PlaceArgs) -> R<Outcome> {
             drill_marks: Some(DrillMarks::default_for(&ViewKind::Layer)),
             render: None,
             assembly: Default::default(),
+            label: Default::default(),
             extra: vec![],
         };
         let vid = v.id.clone();

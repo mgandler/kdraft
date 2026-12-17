@@ -192,6 +192,7 @@ fn add_section(s: &mut Session, a: AddSectionArgs) -> R<Outcome> {
         drill_marks: None,
         render: None,
         assembly: Default::default(),
+        label: Default::default(),
         extra: Vec::new(),
     };
     v.set_model_view(&mv);
@@ -479,6 +480,7 @@ pub(crate) fn model_view(s: &Session, mv: &ModelView, at: Point, scale: f64) -> 
         drill_marks: None,
         render: None,
         assembly: Default::default(),
+        label: Default::default(),
         extra: Vec::new(),
     };
     v.set_model_view(mv);

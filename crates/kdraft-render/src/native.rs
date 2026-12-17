@@ -430,6 +430,7 @@ mod tests {
             drill_marks: None,
             render: None,
             assembly: Default::default(),
+            label: Default::default(),
             extra: vec![],
         };
         ViewMap::new(&v, b.outline.bbox.unwrap())

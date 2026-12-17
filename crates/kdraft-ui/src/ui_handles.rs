@@ -85,9 +85,33 @@ impl App {
                     }]
                 })
                 .unwrap_or_default(),
-            Item::View(v) if v.kind == kdraft_doc::ViewKind::Model => self.section_handles(v),
+            Item::View(v) => {
+                let mut h = if v.kind == kdraft_doc::ViewKind::Model {
+                    self.section_handles(v)
+                } else {
+                    Vec::new()
+                };
+                // The view's name: drag it to move it alone.
+                if let Some(l) = self.view_label(v) {
+                    h.push(EditHandle {
+                        item: v.id.clone(),
+                        kind: HandleKind::ViewName,
+                        at: Point::new(l.bbox.center().x, l.bbox.center().y),
+                    });
+                }
+                h
+            }
             _ => Vec::new(),
         }
+    }
+
+    /// Where a view's name is drawn (`None` when it is hidden).
+    pub(crate) fn view_label(
+        &self,
+        v: &kdraft_doc::View,
+    ) -> Option<kdraft_engine::bounds::LabelGeom> {
+        let ctx = self.s.bounds_ctx(kdraft_engine::bounds::BoundsMode::Frame);
+        kdraft_engine::bounds::view_label(v, &ctx)
     }
 
     /// Cutting-line handles for a selected model view: the lines of its
@@ -288,6 +312,16 @@ impl App {
                 let w = if self.snap { w.round() } else { w };
                 ("text.set", json!({ "id": id, "wrap": w.max(2.0) }))
             }
+            (Item::View(v), HandleKind::ViewName) => {
+                // The name moves alone; the drag adds to its offset.
+                let p = self.snap_point(raw, false);
+                let d = Point::new(p.x - e.handle.at.x, p.y - e.handle.at.y);
+                let o = v.label.offset;
+                (
+                    "view.set_label",
+                    json!({ "ids": [id], "offset": [o.x + d.x, o.y + d.y] }),
+                )
+            }
             (Item::Graphic(g), k) if matches!(g.shape, GraphicShape::Image { .. }) => {
                 let p = self.snap_point(raw, false);
                 let Some(c) = self.image_resize(g, k, p) else {
@@ -443,6 +477,16 @@ impl App {
                 HandleKind::Rotate => {
                     painter.circle(c, 4.5, t.paper, Stroke::new(1.5, t.accent));
                     painter.circle_filled(c, 1.5, t.accent);
+                }
+                HandleKind::ViewName => {
+                    let r = egui::Rect::from_center_size(c, egui::vec2(9.0, 9.0));
+                    painter.rect(
+                        r,
+                        1.0,
+                        t.paper,
+                        Stroke::new(1.5, t.accent),
+                        egui::StrokeKind::Middle,
+                    );
                 }
                 HandleKind::SectionEnd(_) | HandleKind::SectionLine => {
                     painter.circle(c, 4.5, t.paper, Stroke::new(1.5, t.accent));

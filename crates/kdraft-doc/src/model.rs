@@ -469,6 +469,39 @@ symbol_enum!(RefFilter {
 pub const DESIGNATOR_MIN_H: f64 = 0.9;
 pub const DESIGNATOR_MAX_H: f64 = 2.5;
 
+/// A view's name on the sheet ("ASSEMBLY TOP   SCALE 2:1"): whether it is
+/// drawn, and where, relative to where it sits by default (centred under
+/// the view). The text itself comes from the view's kind and scale; a
+/// text of one's own may follow, which is why unknown parts are kept.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ViewLabel {
+    pub show: bool,
+    /// Sheet mm from the default place, x right, y down.
+    pub offset: Point,
+    pub extra: Vec<Value>,
+}
+
+impl Default for ViewLabel {
+    fn default() -> ViewLabel {
+        ViewLabel {
+            show: true,
+            offset: Point::ORIGIN,
+            extra: Vec::new(),
+        }
+    }
+}
+
+impl ViewLabel {
+    /// Nothing to write: the name is drawn where it always was.
+    pub fn is_default(&self) -> bool {
+        self.show && self.offset == Point::ORIGIN && self.extra.is_empty()
+    }
+
+    pub fn moved(&self) -> bool {
+        self.offset != Point::ORIGIN
+    }
+}
+
 /// Settings of native assembly rendering; unset fields use the defaults
 /// of the getters.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -584,6 +617,8 @@ pub struct View {
     /// [`View::render_mode`]'s default.
     pub render: Option<RenderMode>,
     pub assembly: AssemblyOptions,
+    /// The view's name on the sheet.
+    pub label: ViewLabel,
     pub extra: Vec<Value>,
 }
 

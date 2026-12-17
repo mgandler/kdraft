@@ -1,6 +1,6 @@
 //! Headless tests of edit handles: line endpoints, rectangle corners,
 //! polyline vertices (drag, insert, delete), text rotation, dimension
-//! re-anchoring; each drag one undo step.
+//! re-anchoring, moving and hiding a view's name; each drag one undo step.
 
 use std::path::PathBuf;
 
@@ -196,4 +196,91 @@ fn text_rotation_handle_and_dimension_reanchor() {
     assert_eq!(d2.from, Some(kdraft_doc::Anchor::Hole(0)), "re-anchored");
     assert_eq!(d2.to, dim.to);
     assert_eq!(h.state().s.undo_title(), Some("Dimension start anchor"));
+}
+
+#[test]
+fn a_view_name_is_dragged_hidden_and_reset() {
+    use egui_kittest::kittest::Queryable;
+
+    let mut h = harness();
+    h.run_steps(3);
+    h.state_mut().run_named("fit_page");
+    h.run_steps(3);
+    let view = h.state().s.doc().pages[0]
+        .views()
+        .next()
+        .unwrap()
+        .id
+        .0
+        .clone();
+    let label = |a: &App| -> Option<kdraft_engine::bounds::LabelGeom> {
+        let v = match a.s.find_item(&Id(view.clone())).map(|(_, i)| i.clone()) {
+            Some(Item::View(v)) => v,
+            _ => return None,
+        };
+        let ctx = a.s.bounds_ctx(kdraft_engine::bounds::BoundsMode::Frame);
+        kdraft_engine::bounds::view_label(&v, &ctx)
+    };
+    let offset = |a: &App| match a.s.find_item(&Id(view.clone())).map(|(_, i)| i.clone()) {
+        Some(Item::View(v)) => v.label.offset,
+        _ => panic!(),
+    };
+    h.state_mut().cmd("select.set", json!({ "ids": [view] }));
+    h.run_steps(3);
+    let before = label(h.state()).expect("the view draws its name");
+    assert!(before.text.starts_with("FABRICATION"));
+
+    // Drag the name itself: only the name moves, the view stays.
+    let at = h
+        .state()
+        .s
+        .find_item(&Id(view.clone()))
+        .unwrap()
+        .1
+        .position();
+    let from = before.bbox.center();
+    drag(&mut h, from, Point::new(from.x + 12.0, from.y + 6.0));
+    let moved = offset(h.state());
+    assert!(
+        (moved.x - 12.0).abs() < 0.6 && (moved.y - 6.0).abs() < 0.6,
+        "{moved:?}"
+    );
+    assert_eq!(
+        h.state()
+            .s
+            .find_item(&Id(view.clone()))
+            .unwrap()
+            .1
+            .position(),
+        at,
+        "the view itself moved"
+    );
+    // One undo step for the drag.
+    assert_eq!(h.state().s.undo_title(), Some("View name"));
+    assert!(h.state_mut().s.undo().is_some());
+    assert_eq!(offset(h.state()), Point::ORIGIN);
+    h.run_steps(2);
+
+    // Inspector: Reset position is off until the name was moved.
+    h.state_mut().cmd(
+        "view.set_label",
+        json!({ "ids": [view], "offset": [8.0, 4.0] }),
+    );
+    h.run_steps(3);
+    h.get_by_label("Reset position").click();
+    h.run_steps(3);
+    assert_eq!(offset(h.state()), Point::ORIGIN);
+
+    // Hiding takes the name (and its handle) away.
+    h.get_by_label("Show").click();
+    h.run_steps(3);
+    assert!(label(h.state()).is_none());
+    assert!(!h
+        .state()
+        .edit_handles()
+        .iter()
+        .any(|x| x.kind == kdraft_ui::handles::HandleKind::ViewName));
+    h.get_by_label("Show").click();
+    h.run_steps(3);
+    assert!(label(h.state()).is_some());
 }
