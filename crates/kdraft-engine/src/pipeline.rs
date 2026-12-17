@@ -213,6 +213,7 @@ fn stub_for(board: &Board, page: &Page, vars: &BTreeMap<String, String>) -> Shee
 /// BOM tables then fall back to the PCB.
 pub fn fetch_bom(
     board_path: &Path,
+    board: Option<&kdraft_board::Board>,
     k: &Kicad,
     cache: &Path,
     notes: &mut Vec<String>,
@@ -221,7 +222,17 @@ pub fn fetch_bom(
         notes.push("no schematic next to the board; BOM derived from the PCB".to_string());
         return None;
     };
-    let export = kdraft_source::jobs::BomExport::kdraft(&[]);
+    // Ask for the fields this board's parts carry: kicad-cli exports
+    // the five standard columns and nothing else unless asked, which is
+    // why a board's Part Number and Manufacturer used to vanish as soon
+    // as a schematic sat beside it.
+    let fields = match board {
+        Some(b) => kdraft_board::bom::board_fields(b),
+        None => kdraft_board::Board::load(board_path)
+            .map(|b| kdraft_board::bom::board_fields(&b))
+            .unwrap_or_default(),
+    };
+    let export = kdraft_source::jobs::BomExport::kdraft(&fields);
     match kdraft_source::run_bom(&sch, &export, &k.cli, k.runner.as_ref(), &Cache::new(cache)) {
         Ok((csv, skipped)) => {
             for f in skipped {
@@ -238,7 +249,11 @@ pub fn fetch_bom(
             };
             match kdraft_board::bom::parse_csv(&text) {
                 Ok(b) => {
-                    notes.push(format!("BOM from the schematic: {} lines", b.lines.len()));
+                    notes.push(format!(
+                        "BOM from the schematic: {} lines, {} field(s) asked of kicad-cli",
+                        b.lines.len(),
+                        fields.len().min(kdraft_source::jobs::MAX_BOM_FIELDS)
+                    ));
                     Some(Arc::new(b))
                 }
                 Err(e) => {
@@ -869,7 +884,7 @@ pub fn export(s: &mut Session, o: &ExportOptions) -> R<Exported> {
             )
         });
         if has_bom && s.schematic_bom().is_none() && caps.schematic_bom {
-            let b = fetch_bom(&bp, k, &o.cache, &mut notes);
+            let b = fetch_bom(&bp, s.board(), k, &o.cache, &mut notes);
             s.set_bom(b.clone());
             inputs.ctx.bom = b;
         }

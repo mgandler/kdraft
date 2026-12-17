@@ -131,6 +131,12 @@ pub struct BomSummary {
     pub parts: usize,
     pub fields: Vec<String>,
     pub notes: Vec<String>,
+    /// `pcb`, or `schematic` when a schematic sits next to the board: a
+    /// drawing set then takes its BOM from there (through kicad-cli),
+    /// with these fields asked for and filled in from the board.
+    pub source: &'static str,
+    /// The schematic a drawing set would use, if there is one.
+    pub schematic: Option<String>,
 }
 
 pub fn inspect(path: &Path, b: &Board) -> InspectReport {
@@ -222,11 +228,14 @@ pub fn inspect(path: &Path, b: &Board) -> InspectReport {
             .collect(),
         bom: {
             let bom = kdraft_board::bom::from_board(b);
+            let sch = kdraft_source::schematic_for(path);
             BomSummary {
                 lines: bom.lines.len(),
                 parts: bom.lines.iter().map(|l| l.qty).sum(),
                 fields: bom.fields(),
                 notes: bom.notes.clone(),
+                source: if sch.is_some() { "schematic" } else { "pcb" },
+                schematic: sch.map(|p| p.display().to_string()),
             }
         },
         warnings: b.warnings.clone(),
@@ -334,7 +343,7 @@ pub fn inspect_text(r: &InspectReport) -> String {
     let b = &r.bom;
     let _ = writeln!(
         s,
-        "bom:         {} lines, {} parts; fields: {}",
+        "bom:         {} lines, {} parts from the PCB; fields: {}",
         b.lines,
         b.parts,
         if b.fields.is_empty() {
@@ -349,6 +358,16 @@ pub fn inspect_text(r: &InspectReport) -> String {
     );
     for n in &b.notes {
         let _ = writeln!(s, "             {n}");
+    }
+    if let Some(sch) = &b.schematic {
+        let name = std::path::Path::new(sch)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| sch.clone());
+        let _ = writeln!(
+            s,
+            "             a drawing set takes its BOM from {name} instead (kicad-cli), with these fields asked for and what only the board has filled in"
+        );
     }
     let t = &r.title_block;
     let _ = writeln!(s, "title:       {}", opt(&t.title));

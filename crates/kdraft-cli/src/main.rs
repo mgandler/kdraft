@@ -546,7 +546,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
                         };
                         let cache = kdraft_engine::pipeline::cache_dir(Some(&output));
                         let mut notes = Vec::new();
-                        let b = kdraft_engine::pipeline::fetch_bom(&board, &k, &cache, &mut notes);
+                        let b = kdraft_engine::pipeline::fetch_bom(
+                            &board, None, &k, &cache, &mut notes,
+                        );
                         for n in notes {
                             println!("{n}");
                         }

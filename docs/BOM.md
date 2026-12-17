@@ -34,6 +34,34 @@ columns of their own.
 Until kdraft 0.1 the fields of a `.kicad_pcb` were thrown away and only
 an ODB++ job's survived; they now reach the BOM from both.
 
+Fields are offered in the order a BOM is usually read: part number, MPN,
+manufacturer, supplier (and `Supplier 1`, `Supplier Part Number 2` and
+the like, matched by prefix), package, case, description, comment, then
+the rest by name. A board that carries sixty parametric fields therefore
+still shows the useful ones first in every list.
+
+### Fields and the schematic BOM
+
+`kicad-cli sch export bom` exports five columns and nothing else unless
+it is asked, so kdraft asks it for every field the board's parts carry.
+Two limits: a field whose name holds a comma or a double quote is left
+out (the flag is comma-joined and the CSV is quoted), and at most
+**64 fields** (`MAX_BOM_FIELDS`) are asked for, which is far inside any
+command line limit and well past what a board of sixty fields needs;
+the fields that matter sort first, so a cap keeps them.
+
+A field that lives on the **footprint** but not on the symbol cannot
+come back from kicad-cli whatever is asked. kdraft fills those in from
+the board afterwards, by reference, as it does the mount type and the
+side. **Where both carry a field of the same name, the schematic
+wins**: it is the authority on parts, and only empty cells are filled.
+A column that is empty on every line after that is dropped rather than
+drawn blank (kicad-cli writes one for a field no symbol carries).
+
+This is why a board with a schematic beside it used to show five
+columns and none of its fields: the schematic BOM is preferred whenever
+there is one, and it was asked for nothing.
+
 ## Which field fills a built-in column
 
 `value` and `footprint` are built-in columns, and the board does not

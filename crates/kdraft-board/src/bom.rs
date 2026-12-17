@@ -253,6 +253,33 @@ pub fn norm_field(s: &str) -> String {
     out
 }
 
+/// Field names a BOM is usually read by, in the order they are offered
+/// as columns. Matched loosely ([`norm_field`]), and by prefix, so
+/// `Supplier 1`, `Supplier Part Number 1` and `SUPPLIER_2` all rank with
+/// `supplier`.
+pub const FIRST_FIELDS: &[&str] = &[
+    "part_number",
+    "mpn",
+    "manufacturer_part_number",
+    "part",
+    "manufacturer",
+    "supplier",
+    "distributor",
+    "package",
+    "case",
+    "description",
+    "comment",
+];
+
+/// Where a field sorts among the columns: the lower the earlier.
+pub fn field_rank(name: &str) -> usize {
+    let n = norm_field(name);
+    FIRST_FIELDS
+        .iter()
+        .position(|f| n == *f || n.starts_with(&format!("{f}_")))
+        .unwrap_or(FIRST_FIELDS.len())
+}
+
 /// The field whose name reads most like `column`, of those `available`.
 pub fn best_field(available: &[String], guesses: &[&str]) -> Option<String> {
     guesses.iter().find_map(|g| {
@@ -649,6 +676,116 @@ pub fn add_board_attrs(bom: &mut Bom, board: &Board) {
     }
 }
 
+/// Fills in fields that a BOM from elsewhere (the schematic export) does
+/// not carry, from the board's own parts, by reference.
+///
+/// The schematic is the authority on parts, so a field it exports wins:
+/// only cells that are empty are filled. This is how a field that lives
+/// on the footprint but not on the symbol reaches the BOM, since
+/// kicad-cli can only export what the symbols have. A line whose parts
+/// disagree lists the distinct values, as the PCB fallback does.
+///
+/// Returns the field names that were filled in from the board.
+pub fn add_board_fields(bom: &mut Bom, board: &Board) -> Vec<String> {
+    let by_ref: BTreeMap<&str, &crate::model::Footprint> = board
+        .footprints
+        .iter()
+        .filter_map(|f| f.reference.as_deref().map(|r| (r, f)))
+        .collect();
+    let names = board_fields(board);
+    let mut used: Vec<String> = Vec::new();
+    for l in &mut bom.lines {
+        for name in &names {
+            // The schematic's own value stands, however it is spelled.
+            if l.fields
+                .iter()
+                .any(|(k, v)| norm_field(k) == norm_field(name) && !v.trim().is_empty())
+            {
+                continue;
+            }
+            let mut vals: Vec<String> = Vec::new();
+            for r in &l.refs {
+                let Some(f) = by_ref.get(r.as_str()) else {
+                    continue;
+                };
+                if let Some(v) = f
+                    .properties
+                    .iter()
+                    .find(|(k, _)| norm_field(k) == norm_field(name))
+                    .map(|(_, v)| v.trim())
+                    .filter(|v| !v.is_empty())
+                {
+                    if !vals.iter().any(|x| x == v) {
+                        vals.push(v.to_string());
+                    }
+                }
+            }
+            if vals.is_empty() {
+                continue;
+            }
+            l.fields.insert(name.clone(), vals.join(", "));
+            if !used.contains(name) {
+                used.push(name.clone());
+            }
+        }
+    }
+    for n in &used {
+        if !bom
+            .extra_columns
+            .iter()
+            .any(|c| norm_field(c) == norm_field(n))
+        {
+            bom.extra_columns.push(n.clone());
+        }
+    }
+    // A column that stayed empty everywhere says nothing: kicad-cli
+    // writes one for a field no symbol carries, and a board field no
+    // part of this BOM has would be another.
+    bom.extra_columns.retain(|c| {
+        bom.lines
+            .iter()
+            .any(|l| l.fields.get(c).is_some_and(|v| !v.trim().is_empty()))
+    });
+    for l in &mut bom.lines {
+        l.fields.retain(|_, v| !v.trim().is_empty());
+    }
+    bom.extra_columns
+        .sort_by_key(|c| (field_rank(c), c.clone()));
+    used
+}
+
+/// The part fields a board's footprints carry, best first
+/// ([`FIRST_FIELDS`]), then by name. Reference, Value, Footprint and
+/// Datasheet are columns of their own, and KiCad's own bookkeeping
+/// (`ki_*`, `Sim.*`) is not a field.
+pub fn board_fields(board: &Board) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for f in &board.footprints {
+        if f.attributes.exclude_from_bom || f.attributes.board_only {
+            continue;
+        }
+        for (k, v) in &f.properties {
+            if !SKIP_FIELDS.contains(&k.as_str())
+                && !internal_field(k)
+                && !v.trim().is_empty()
+                && !out.contains(k)
+            {
+                out.push(k.clone());
+            }
+        }
+    }
+    out.sort_by_key(|c| (field_rank(c), c.clone()));
+    out
+}
+
+/// Properties that are columns of their own, not part fields.
+pub const SKIP_FIELDS: [&str; 4] = ["Reference", "Value", "Footprint", "Datasheet"];
+
+/// KiCad's own bookkeeping, not a part field.
+pub fn internal_field(key: &str) -> bool {
+    key.starts_with("ki_") || key.starts_with("Sim.")
+}
+
 /// Item numbers carried from one grouping to another.
 ///
 /// `stored` holds the numbers of `old`'s lines by their key. Lines of
@@ -707,10 +844,8 @@ pub fn from_board(board: &Board) -> Bom {
 /// the grouping follows it, so parts that differ in the mapped field
 /// become lines of their own.
 pub fn from_board_with(board: &Board, mapping: &BomMapping) -> Bom {
-    let skip = ["Reference", "Value", "Footprint", "Datasheet"];
-    // KiCad's own bookkeeping is not a part field: `ki_fp_filters`,
-    // `ki_locked`, the simulation model's `Sim.*`.
-    let internal = |k: &str| k.starts_with("ki_") || k.starts_with("Sim.");
+    let skip = SKIP_FIELDS;
+    let internal = internal_field;
     // The parts that count, and the fields they carry, in the order met.
     let parts: Vec<&crate::model::Footprint> = board
         .footprints
@@ -874,14 +1009,8 @@ pub fn from_board_with(board: &Board, mapping: &BomMapping) -> Bom {
             }
         }
     }
-    // Common part columns first, the rest by name.
-    let first = ["Part", "MPN", "Manufacturer", "Description"];
-    columns.sort_by_key(|c| {
-        (
-            first.iter().position(|f| f == c).unwrap_or(first.len()),
-            c.clone(),
-        )
-    });
+    // The fields a BOM is usually read by first, the rest by name.
+    columns.sort_by_key(|c| (field_rank(c), c.clone()));
     let mut lines: Vec<BomLine> = groups
         .into_iter()
         .map(|(_, (mut refs, mut fields, line))| {

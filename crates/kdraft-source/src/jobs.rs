@@ -601,14 +601,34 @@ pub const BOM_FIELDS: [(&str, &str); 5] = [
     ("${DNP}", "DNP"),
 ];
 
+/// Extra fields asked of kicad-cli at most. `--fields` is one
+/// comma-joined argument, and a board can carry a hundred property
+/// names; the ones that matter sort first (`kdraft_board::bom::
+/// FIRST_FIELDS`), so a cap keeps them. Chosen to stay far inside any
+/// command-line limit (Windows allows about 32000 characters).
+pub const MAX_BOM_FIELDS: usize = 64;
+
 impl BomExport {
     /// kdraft's request: references, value, footprint, quantity and DNP
     /// (plus `extra` fields), grouped by value and footprint, every field
     /// quoted with `"`, no reference ranges (kdraft compresses them).
+    ///
+    /// A field whose name holds a comma or a quote is left out: the flag
+    /// is comma-joined and the CSV is quoted with `"`. Fields beyond
+    /// [`MAX_BOM_FIELDS`] are left out too; what the schematic does not
+    /// export can still be filled in from the board
+    /// (`kdraft_board::bom::add_board_fields`).
     pub fn kdraft(extra: &[String]) -> BomExport {
         let mut fields: Vec<String> = BOM_FIELDS.iter().map(|f| f.0.to_string()).collect();
         let mut labels: Vec<String> = BOM_FIELDS.iter().map(|f| f.1.to_string()).collect();
-        for e in extra {
+        for e in extra
+            .iter()
+            .filter(|e| !e.contains(',') && !e.contains('"') && !e.trim().is_empty())
+            .take(MAX_BOM_FIELDS)
+        {
+            if fields.iter().any(|f| f.eq_ignore_ascii_case(e)) {
+                continue;
+            }
             fields.push(e.clone());
             labels.push(e.clone());
         }

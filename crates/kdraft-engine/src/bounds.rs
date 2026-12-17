@@ -121,8 +121,9 @@ pub fn item_bounds(item: &Item, ctx: &BoundsCtx<'_>) -> Option<BBox> {
                     let bom = match ctx.bom {
                         Some(x) => {
                             let mut x = x.clone();
-                            kdraft_board::bom::apply_mapping(&mut x, &map);
+                            kdraft_board::bom::add_board_fields(&mut x, b);
                             kdraft_board::bom::add_board_attrs(&mut x, b);
+                            kdraft_board::bom::apply_mapping(&mut x, &map);
                             x
                         }
                         None => kdraft_board::bom::from_board_with(b, &map),

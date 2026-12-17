@@ -421,7 +421,13 @@ pub fn run_io(j: IoJob) -> IoOut {
                     runner: Arc::new(SystemRunner),
                 };
                 let mut notes = Vec::new();
-                pipeline::fetch_bom(&board, &k, &pipeline::cache_dir(Some(&doc)), &mut notes)
+                pipeline::fetch_bom(
+                    &board,
+                    None,
+                    &k,
+                    &pipeline::cache_dir(Some(&doc)),
+                    &mut notes,
+                )
             });
             match Session::new_for_source(&board, &format, Some(&doc), bom, &defaults, palette) {
                 Ok(s) => IoOut::Opened(Ok(Box::new(s))),
@@ -612,7 +618,7 @@ pub fn run_cli(j: CliJob) -> CliOut {
                 runner: runner().0,
             };
             let mut notes = Vec::new();
-            let bom = pipeline::fetch_bom(&board_path, &k, &cache, &mut notes);
+            let bom = pipeline::fetch_bom(&board_path, None, &k, &cache, &mut notes);
             CliOut::Bom {
                 board_hash,
                 bom,

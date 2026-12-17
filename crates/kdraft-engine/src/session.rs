@@ -400,10 +400,11 @@ impl Session {
         match (&self.bom, self.board()) {
             (Some(b), _) => {
                 let mut b = (**b).clone();
-                kdraft_board::bom::apply_mapping(&mut b, &map);
                 if let Some(bd) = self.board() {
+                    kdraft_board::bom::add_board_fields(&mut b, bd);
                     kdraft_board::bom::add_board_attrs(&mut b, bd);
                 }
+                kdraft_board::bom::apply_mapping(&mut b, &map);
                 Arc::new(b)
             }
             (None, Some(b)) => Arc::new(kdraft_board::bom::from_board_with(b, &map)),

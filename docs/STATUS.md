@@ -1413,6 +1413,44 @@ and the stored form: `docs/BOM.md`.
   table that overflows is reported rather than split automatically.
 - No new dependencies.
 
+## Part fields reached the BOM only without a schematic (2026-12-17)
+
+Reported by the user on his own board right after the BOM work: "i dont
+see fields for the e.g. hp-controller-v2 board. footprints have fields
+like 'Part Number', 'Manufacturer', 'Supplier 1', ...". He was right,
+and the fields were not the problem.
+
+- `pipeline::fetch_bom` asked kicad-cli for `BomExport::kdraft(&[])`:
+  the five standard columns and nothing else, ever. A schematic next to
+  the board is always preferred as the BOM source, so on any real KiCad
+  project the whole of the part-field work was bypassed.
+- Fixed: the board's own field names are gathered
+  (`bom::board_fields`) and passed as `--fields`, at most 64
+  (`MAX_BOM_FIELDS`), names holding a comma or a quote left out.
+- A field that lives on the footprint but not on the symbol cannot come
+  from kicad-cli at all, so after parsing, `bom::add_board_fields` fills
+  in from the board by reference what the export does not have. The
+  schematic wins where both have a field of the same name; a column
+  empty on every line is dropped.
+- The order fields are offered in was its own small version of the bug:
+  `["Part", "MPN", "Manufacturer", "Description"]` left "Part Number"
+  sorted alphabetically among 61. Now ranked by the loose name matching
+  (`FIRST_FIELDS`): part number, MPN, manufacturer, supplier (by
+  prefix, so `Supplier 1` and `Supplier Part Number 2` rank there),
+  package, case, description, comment.
+- `kdraft inspect` says `bom: N lines, M parts from the PCB` and, when
+  a schematic sits beside the board, a line saying the drawing set
+  takes its BOM from there instead.
+- On the user's board (read here, counts only): 422 footprints, 61
+  distinct part fields, 93 BOM lines from 369 parts; the fields now
+  offered first are Part Number, Manufacturer, Supplier 1-3, Supplier
+  Part Number 1-3, Package, Description. All 61 fit under the cap, so
+  nothing of his is left out of the request.
+- Not verified: no kicad-cli here, so the export itself was exercised
+  with the recorded runner, not with KiCad. What kicad-cli does with a
+  field no symbol carries is handled either way (an empty column is
+  dropped).
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and

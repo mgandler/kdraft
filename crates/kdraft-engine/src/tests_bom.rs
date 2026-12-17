@@ -378,3 +378,114 @@ fn the_document_sets_the_columns_a_table_does_not() {
     );
     assert_eq!(cols[2].title.as_deref(), Some("PART"));
 }
+
+/// The schematic BOM is asked for the fields the board's parts carry,
+/// and what only the board has is filled in afterwards.
+#[test]
+fn the_schematic_bom_carries_the_boards_part_fields() {
+    use kdraft_source::{CommandOutput, FakeRunner, KicadCli, Version};
+    let dir = tempfile::tempdir().unwrap();
+    let b = dir.path().join("b.kicad_pcb");
+    std::fs::copy(board(), &b).unwrap();
+    // A schematic beside the board: kdraft exports the BOM from it.
+    std::fs::write(dir.path().join("b.kicad_sch"), "(kicad_sch)").unwrap();
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = asked.clone();
+    let runner = std::sync::Arc::new(FakeRunner::new(move |_, args| {
+        let out = kdraft_source::arg_value(args, "-o").unwrap_or_default();
+        let fields: Vec<String> = kdraft_source::arg_value(args, "--fields")
+            .unwrap_or_default()
+            .split(',')
+            .map(str::to_string)
+            .collect();
+        *seen.lock().unwrap() = fields.clone();
+        // kicad-cli exports what the symbols have: a Part Number of the
+        // schematic's own, nothing for Manufacturer (which lives on the
+        // footprints here), and an empty column for a field no symbol
+        // carries.
+        let csv = "\"Refs\",\"Value\",\"Footprint\",\"Qty\",\"DNP\",\"Part Number\",\"Manufacturer\",\"MPN\"\n\
+                   \"R1,R2\",\"10k\",\"Resistor_SMD:R_0603_1608Metric\",\"2\",\"\",\"SCH-PN-10K\",\"\",\"\"\n\
+                   \"C1,C2\",\"100n\",\"Capacitor_SMD:C_0402_1005Metric\",\"2\",\"\",\"\",\"\",\"\"\n\
+                   \"U1\",\"\",\"Package_SO:SOIC-8_3.9x4.9mm_P1.27mm\",\"1\",\"\",\"\",\"\",\"\"\n";
+        match std::fs::write(out, csv) {
+            Ok(()) => CommandOutput::ok(""),
+            Err(e) => CommandOutput::failed(1, e.to_string()),
+        }
+    }));
+    let k = crate::pipeline::Kicad {
+        cli: KicadCli {
+            path: "/fake/kicad-cli".into(),
+            version: Version::new(10, 0, 8),
+            version_string: "10.0.8".into(),
+            vars: Vec::new(),
+        },
+        runner: runner.clone(),
+    };
+    let mut notes = Vec::new();
+    let bom = crate::pipeline::fetch_bom(&b, None, &k, &dir.path().join("cache"), &mut notes)
+        .expect("a BOM");
+    // The board's fields were asked for, the best known ones first.
+    let asked = asked.lock().unwrap().clone();
+    assert!(asked.contains(&"Part Number".to_string()), "{asked:?}");
+    assert!(asked.contains(&"Manufacturer".to_string()), "{asked:?}");
+    assert!(asked.contains(&"MPN".to_string()), "{asked:?}");
+    assert_eq!(asked[0], "Reference");
+    assert_eq!(asked[5], "Part Number", "{asked:?}");
+    assert!(
+        notes.iter().any(|n| n.contains("field(s) asked")),
+        "{notes:?}"
+    );
+
+    let mut s = Session::new_for_board(&b, None).unwrap();
+    s.set_bom(Some(bom));
+    let bom = s.effective_bom();
+    assert_eq!(bom.source, kdraft_board::bom::BomSource::Schematic);
+    let line = |r: &str| {
+        bom.lines
+            .iter()
+            .find(|l| l.refs.contains(&r.to_string()))
+            .unwrap()
+            .clone()
+    };
+    // The schematic is the authority: its Part Number stands, even
+    // though the board has one of its own (PN-10K-0603).
+    assert_eq!(line("R1").fields.get("Part Number").unwrap(), "SCH-PN-10K");
+    // What only the board has is filled in, per line.
+    assert_eq!(line("R1").fields.get("Manufacturer").unwrap(), "Yageo");
+    assert_eq!(line("C1").fields.get("Manufacturer").unwrap(), "Samsung");
+    assert_eq!(
+        line("C1").fields.get("Part Number").unwrap(),
+        "PN-100N-0402"
+    );
+    // A column that stayed empty everywhere is dropped, not drawn blank.
+    assert!(
+        bom.fields().contains(&"Part Number".to_string())
+            && bom.fields().contains(&"Manufacturer".to_string())
+            && bom.fields().contains(&"MPN".to_string()),
+        "{:?}",
+        bom.fields()
+    );
+    // Mount type and side come from the board here too.
+    assert_eq!(line("R1").mount, "smd");
+    assert_eq!(line("C1").side, "front");
+}
+
+#[test]
+fn only_as_many_fields_as_kicad_cli_can_be_asked_for() {
+    use kdraft_source::jobs::{BomExport, MAX_BOM_FIELDS};
+    let many: Vec<String> = (0..MAX_BOM_FIELDS + 20).map(|i| format!("F{i}")).collect();
+    let e = BomExport::kdraft(&many);
+    let f = e.fields.unwrap();
+    assert_eq!(f.len(), 5 + MAX_BOM_FIELDS);
+    // A name that would break the comma-joined flag or the CSV quoting
+    // is left out, not passed on.
+    let e = BomExport::kdraft(&[
+        "Supplier, second".into(),
+        "He said \"no\"".into(),
+        "Part Number".into(),
+        "Value".into(),
+    ]);
+    let f = e.fields.unwrap();
+    assert_eq!(f.len(), 6);
+    assert_eq!(f[5], "Part Number");
+}

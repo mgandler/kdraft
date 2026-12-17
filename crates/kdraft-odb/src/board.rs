@@ -1258,9 +1258,11 @@ mod tests {
         let b = minimal();
         let bom = kdraft_board::bom::from_board(&b);
         assert_eq!(bom.lines.iter().map(|l| l.qty).sum::<usize>(), 4);
-        assert_eq!(bom.extra_columns.first().map(String::as_str), Some("Part"));
+        // The fields a BOM is read by first: the manufacturer's part
+        // number before the job's own part name.
+        assert_eq!(bom.extra_columns.first().map(String::as_str), Some("MPN"));
         assert!(
-            bom.extra_columns.contains(&"MPN".to_string()),
+            bom.extra_columns.contains(&"Part".to_string()),
             "{:?}",
             bom.extra_columns
         );

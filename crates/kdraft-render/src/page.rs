@@ -81,10 +81,13 @@ pub fn bom_for(doc: &Document, board: &Board, ctx: &SheetContext) -> kdraft_boar
     match &ctx.bom {
         Some(b) => {
             let mut b = (**b).clone();
-            kdraft_board::bom::apply_mapping(&mut b, &map);
-            // Mount type and side are not in the export: take them from
-            // the board, so filters by them work there too.
+            // What the schematic does not carry comes from the board: a
+            // field that lives on the footprint but not on the symbol,
+            // and the mount type and side, which the export knows
+            // nothing of.
+            kdraft_board::bom::add_board_fields(&mut b, board);
             kdraft_board::bom::add_board_attrs(&mut b, board);
+            kdraft_board::bom::apply_mapping(&mut b, &map);
             b
         }
         None => kdraft_board::bom::from_board_with(board, &map),

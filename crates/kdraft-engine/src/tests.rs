@@ -785,7 +785,7 @@ fn bom_from_fake_kicad_cli_and_checks() {
     };
     let cache = dir.path().join("cache");
     let mut notes = Vec::new();
-    let bom = crate::pipeline::fetch_bom(&board, &k, &cache, &mut notes).unwrap();
+    let bom = crate::pipeline::fetch_bom(&board, None, &k, &cache, &mut notes).unwrap();
     let bom_arc = bom.clone();
     assert_eq!(bom.lines.len(), 3, "{notes:?}");
     assert_eq!(bom.lines[1].refs.len(), 4);
