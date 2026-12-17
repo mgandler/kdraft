@@ -37,6 +37,8 @@ pub enum SourceError {
     },
     #[error("invalid job: {0}")]
     InvalidJob(String),
+    #[error("{0}")]
+    Embedded(String),
     #[error("{program} {args} failed ({status}): {stderr}")]
     CommandFailed {
         program: PathBuf,

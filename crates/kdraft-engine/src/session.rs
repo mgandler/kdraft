@@ -71,6 +71,15 @@ pub struct BoardState {
     pub error: Option<String>,
 }
 
+/// Names of the worksheets a board carries, in file order.
+pub fn worksheet_names(board: &Board) -> Vec<String> {
+    board
+        .embedded_worksheets()
+        .iter()
+        .map(|f| f.name.clone())
+        .collect()
+}
+
 pub struct Session {
     doc: Arc<Document>,
     rev: u64,
@@ -81,6 +90,9 @@ pub struct Session {
     board: BoardState,
     project: Option<(Project, PathBuf)>,
     sheets: Vec<(SheetChoice, Arc<WksFile>)>,
+    /// Sheets that could not be loaded: the default is used and the
+    /// reason is told once, not once per page.
+    failed_sheets: Vec<SheetChoice>,
     fonts: Arc<Fonts>,
     undo: Vec<Entry>,
     redo: Vec<Entry>,
@@ -184,6 +196,7 @@ impl Session {
             board: BoardState::default(),
             project: None,
             sheets: Vec::new(),
+            failed_sheets: Vec::new(),
             fonts,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -380,6 +393,7 @@ impl Session {
             selection: self.selection.clone(),
             doc_path: self.doc_path.clone(),
             board: self.board.clone(),
+            failed_sheets: self.failed_sheets.clone(),
             project: self.project.clone(),
             sheets: self.sheets.clone(),
             fonts: Arc::clone(&self.fonts),
@@ -472,11 +486,13 @@ impl Session {
             f => f.clone(),
         };
         let project = load_project(board_path, &format);
+        let worksheets = worksheet_names(&board);
         let (mut choice, origin) = kdraft_sheet::select_sheet(
             None,
             None,
             Path::new("."),
             project.as_ref().map(|(p, d)| (p, d.as_path())),
+            &worksheets,
         );
         // The user's default sheet replaces KiCad's default only.
         let mut doc_sheet = None;
@@ -487,7 +503,7 @@ impl Session {
             }
         }
         let _ = origin;
-        let sheet = kdraft_sheet::load(&choice)?;
+        let sheet = kdraft_sheet::load(&choice, Some(&board))?;
         let board_ref = match doc_path {
             Some(d) => relative_board_path(board_path, d),
             None => board_path.to_string_lossy().replace('\\', "/"),
@@ -534,7 +550,7 @@ impl Session {
             choice = kdraft_sheet::SheetChoice::File(f.clone());
             doc_sheet = Some(f.to_string_lossy().replace('\\', "/"));
         }
-        let sheet = kdraft_sheet::load(&choice)?;
+        let sheet = kdraft_sheet::load(&choice, None)?;
         let size = crate::commands::paper(&defaults.paper, defaults.portrait, None, None)
             .unwrap_or_else(|_| kdraft_doc::PageSize::a3_landscape());
         let mut doc = Document::new("");
@@ -769,28 +785,39 @@ impl Session {
             return (self.default_sheet(), SheetOrigin::Default, None);
         };
         let doc_dir = dir_of(self.doc_path.as_deref());
+        let worksheets = self
+            .board
+            .board
+            .as_deref()
+            .map(worksheet_names)
+            .unwrap_or_default();
         let (choice, origin) = kdraft_sheet::select_sheet(
             page.sheet.as_deref(),
             self.doc.sheet.as_deref(),
             &doc_dir,
             self.project.as_ref().map(|(p, d)| (p, d.as_path())),
+            &worksheets,
         );
         if let Some((_, w)) = self.sheets.iter().find(|(c, _)| *c == choice) {
             return (Arc::clone(w), origin, None);
         }
-        match kdraft_sheet::load(&choice) {
+        if self.failed_sheets.contains(&choice) {
+            return (self.default_sheet(), SheetOrigin::Default, None);
+        }
+        match kdraft_sheet::load(&choice, self.board.board.as_deref()) {
             Ok(w) => {
                 let w = Arc::new(w);
                 self.sheets.push((choice, Arc::clone(&w)));
                 (w, origin, None)
             }
-            Err(e) => (
-                self.default_sheet(),
-                SheetOrigin::Default,
-                Some(format!(
-                    "drawing sheet {choice:?} not loaded ({e}); using the default"
-                )),
-            ),
+            Err(e) => {
+                let msg = format!(
+                    "drawing sheet {} not loaded ({e}); using the default",
+                    choice.name()
+                );
+                self.failed_sheets.push(choice);
+                (self.default_sheet(), SheetOrigin::Default, Some(msg))
+            }
         }
     }
 

@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use kdraft_sexpr::{Node, NodeKind, Tree};
 
+use crate::embedded::{EmbeddedFile, EmbeddedKind};
 use crate::error::BoardError;
 use crate::geom::{normalize_deg, union_opt, BBox, Placement, Point};
 use crate::model::*;
@@ -82,6 +83,7 @@ pub(crate) fn read_board(tree: &Tree, hash: BoardHash) -> R<Board> {
         }
     }
 
+    let embedded = read_embedded_files(root, &mut warnings);
     let general = root.find("general");
     Ok(Board {
         version,
@@ -108,6 +110,7 @@ pub(crate) fn read_board(tree: &Tree, hash: BoardHash) -> R<Board> {
         origin: None,
         art: Vec::new(),
         outline: Outline::build(edges, DEFAULT_CHAIN_TOLERANCE),
+        embedded,
         hash,
         warnings,
     })
@@ -927,4 +930,57 @@ fn read_shape(
         _ => return Ok(None),
     };
     Ok(Some(shape))
+}
+
+/// `(embedded_files (file (name "x") (type worksheet) (data |...|)
+/// (checksum "...")))`: files carried inside the board. Anything wrong
+/// with one file is a warning naming it; the rest of the board stands.
+fn read_embedded_files(root: Node<'_>, warnings: &mut Vec<String>) -> Vec<EmbeddedFile> {
+    let mut out: Vec<EmbeddedFile> = Vec::new();
+    for block in root.find_all("embedded_files") {
+        for f in block.lists().filter(|n| n.head() == Some("file")) {
+            let name = match opt_str(f, "name") {
+                Ok(Some(n)) if !n.is_empty() => n,
+                _ => {
+                    warnings.push("embedded file without a name is ignored".into());
+                    continue;
+                }
+            };
+            let kind = f
+                .find("type")
+                .and_then(|t| t.str_at(1).ok())
+                .map_or(EmbeddedKind::Other("other".into()), |t| {
+                    EmbeddedKind::from_word(&t)
+                });
+            let Some(data) = f.find("data") else {
+                warnings.push(format!("embedded file {name} has no data and is ignored"));
+                continue;
+            };
+            // The base64 stands in `|` markers, 76 columns to the line;
+            // every token after the head belongs to it.
+            let payload: String = data
+                .children()
+                .skip(1)
+                .filter(|c| c.kind() == NodeKind::Symbol || c.kind() == NodeKind::String)
+                .map(|c| c.raw())
+                .collect();
+            if payload.trim_matches('|').is_empty() {
+                warnings.push(format!("embedded file {name} has no data and is ignored"));
+                continue;
+            }
+            if out.iter().any(|e| e.name == name) {
+                warnings.push(format!(
+                    "embedded file {name} is listed twice; the first is used"
+                ));
+                continue;
+            }
+            out.push(EmbeddedFile::new(
+                name,
+                kind,
+                opt_str(f, "checksum").ok().flatten(),
+                payload,
+            ));
+        }
+    }
+    out
 }

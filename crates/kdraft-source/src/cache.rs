@@ -117,6 +117,45 @@ impl Cache {
     }
 }
 
+/// Writes a file carried inside a board into the cache, so that a program
+/// that needs a real path (kicad-cli's `--drawing-sheet`) can be given
+/// one. Keyed by the decoded contents, so it is written once.
+pub fn extract_embedded(
+    cache: &Cache,
+    file: &kdraft_board::EmbeddedFile,
+) -> Result<PathBuf, SourceError> {
+    let bytes = file
+        .bytes()
+        .map_err(|e| SourceError::Embedded(format!("embedded file {}: {e}", file.name)))?;
+    // A name that cannot walk out of the cache directory.
+    let safe: String = file
+        .name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "._- ".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let safe = if safe.trim_matches(['.', ' ']).is_empty() {
+        "embedded".to_string()
+    } else {
+        safe
+    };
+    let key = CacheKey::new(
+        blake3::hash(&bytes).as_bytes(),
+        "embedded-file",
+        std::slice::from_ref(&safe),
+    );
+    let dir = cache.put(&key, &format!("embedded file {}", file.name), |d| {
+        std::fs::write(d.join(&safe), bytes.as_ref())
+            .map_err(|e| SourceError::io("writing", d.join(&safe), e))
+    })?;
+    Ok(dir.join(&safe))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

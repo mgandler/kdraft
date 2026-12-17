@@ -895,3 +895,67 @@ fn odb_job_nets_commands_png_and_step_choice() {
     assert_ne!(code, 0);
     assert!(err.contains("PCB2") && err.contains("--step"), "{err}");
 }
+
+#[test]
+fn inspect_lists_embedded_files_and_doc_new_uses_the_sheet() {
+    let board = fixture("embedded/many-files.kicad_pcb");
+    let (code, out, _) = run(&[Path::new("inspect").as_os_str(), board.as_os_str()]);
+    assert_eq!(code, 0);
+    for needle in [
+        "embedded:    sheet-a.kicad_wks (worksheet, 380 bytes, stored 322) kicad-embed://sheet-a.kicad_wks",
+        "part.step (model, 5632 bytes,",
+        "note.txt (future_kind,",
+    ] {
+        assert!(out.contains(needle), "missing {needle:?} in\n{out}");
+    }
+    let (code, out, _) = run(&["inspect".as_ref(), "--json".as_ref(), board.as_os_str()]);
+    assert_eq!(code, 0);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["embedded"][0]["name"], "sheet-a.kicad_wks");
+    assert_eq!(v["embedded"][0]["kind"], "worksheet");
+    assert_eq!(v["embedded"][0]["bytes"], 380);
+    assert_eq!(v["embedded"][2]["link"], "kicad-embed://part.step");
+
+    // A board carrying one sheet, handed over alone: the drawing set
+    // says the sheet came from the board itself.
+    let t = tempfile::tempdir().unwrap();
+    let b = t.path().join("b.kicad_pcb");
+    std::fs::copy(fixture("embedded/one-sheet.kicad_pcb"), &b).unwrap();
+    let out_doc = t.path().join("d.kdraft");
+    let (code, out, err) = run(&[
+        "doc".as_ref(),
+        "new".as_ref(),
+        b.as_os_str(),
+        "-o".as_ref(),
+        out_doc.as_os_str(),
+        "--no-kicad-cli".as_ref(),
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains("sheet sheet-a.kicad_wks (embedded in the board) from the board itself"),
+        "{out}"
+    );
+
+    // Several sheets and nothing choosing: the default, and a note
+    // naming them, since that is what document.set_sheet takes.
+    let b = t.path().join("many.kicad_pcb");
+    std::fs::copy(fixture("embedded/many-files.kicad_pcb"), &b).unwrap();
+    let out_doc = t.path().join("m.kdraft");
+    let (code, out, err) = run(&[
+        "doc".as_ref(),
+        "new".as_ref(),
+        b.as_os_str(),
+        "-o".as_ref(),
+        out_doc.as_os_str(),
+        "--no-kicad-cli".as_ref(),
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("sheet KiCad default from default"), "{out}");
+    assert!(
+        out.contains(
+            "note: the board carries 2 drawing sheets (kicad-embed://sheet-a.kicad_wks, \
+             kicad-embed://sheet-b.kicad_wks); choose one with document.set_sheet"
+        ),
+        "{out}"
+    );
+}

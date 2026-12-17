@@ -158,7 +158,13 @@ fn project_sheet_selection_order() {
     assert_eq!(p.schematic_sheet.as_deref(), Some("sch.kicad_wks"));
     let doc_dir = Path::new("docs");
     let proj = Some((&p, dir.path()));
-    let (c, o) = select_sheet(Some("page.kicad_wks"), Some("doc.kicad_wks"), doc_dir, proj);
+    let (c, o) = select_sheet(
+        Some("page.kicad_wks"),
+        Some("doc.kicad_wks"),
+        doc_dir,
+        proj,
+        &[],
+    );
     assert_eq!(
         (c, o),
         (
@@ -166,16 +172,16 @@ fn project_sheet_selection_order() {
             SheetOrigin::Page
         )
     );
-    let (c, o) = select_sheet(None, Some("default"), doc_dir, proj);
+    let (c, o) = select_sheet(None, Some("default"), doc_dir, proj, &[]);
     assert_eq!((c, o), (SheetChoice::Default, SheetOrigin::Document));
-    let (c, o) = select_sheet(None, None, doc_dir, proj);
+    let (c, o) = select_sheet(None, None, doc_dir, proj, &[]);
     assert_eq!(o, SheetOrigin::Project);
     assert_eq!(
         c,
         SheetChoice::File(dir.path().join("sheets").join("co.kicad_wks"))
     );
     assert_eq!(
-        select_sheet(None, None, doc_dir, None).1,
+        select_sheet(None, None, doc_dir, None, &[]).1,
         SheetOrigin::Default
     );
     // Relative project paths with backslashes.
@@ -207,7 +213,7 @@ fn ext_sheets_and_projects_load() {
         for f in files {
             match f.extension().and_then(|e| e.to_str()) {
                 Some("kicad_wks") => {
-                    let w = load(&SheetChoice::File(f.clone())).unwrap();
+                    let w = load(&SheetChoice::File(f.clone()), None).unwrap();
                     assert!(w.warnings.is_empty(), "{}: {:?}", f.display(), w.warnings);
                     let r = w.resolve(&a3(), &vars());
                     assert!(
@@ -291,4 +297,133 @@ fn net_classes_from_kicad_9_and_10_projects() {
         assert!(p.net_classes.contains(&class.to_string()), "{f}");
         assert!(p.classes_of(net).contains(&class.to_string()), "{f} {net}");
     }
+}
+
+/// Whether the sheet draws a text containing `needle`.
+fn has_text(w: &WksFile, needle: &str) -> bool {
+    w.items.iter().any(|i| match &i.kind {
+        ItemKind::Text(t) => t.text.contains(needle),
+        _ => false,
+    })
+}
+
+#[test]
+fn a_sheet_carried_in_the_board_is_chosen_and_loaded() {
+    use kdraft_board::Board;
+
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/embedded");
+    let one = Board::load(fixtures.join("one-sheet.kicad_pcb")).unwrap();
+    let many = Board::load(fixtures.join("many-files.kicad_pcb")).unwrap();
+    let names = |b: &Board| -> Vec<String> {
+        b.embedded_worksheets()
+            .iter()
+            .map(|f| f.name.clone())
+            .collect()
+    };
+    let doc_dir = Path::new("docs");
+
+    // A board handed over alone, carrying one worksheet: that one.
+    let (c, o) = select_sheet(None, None, doc_dir, None, &names(&one));
+    assert_eq!(
+        (&c, o),
+        (
+            &SheetChoice::Embedded("sheet-a.kicad_wks".into()),
+            SheetOrigin::Board
+        )
+    );
+    let w = load(&c, Some(&one)).unwrap();
+    assert!(has_text(&w, "EMBEDDED SHEET A"));
+
+    // Several, with nothing choosing: none, and loading says which there
+    // are.
+    let (c, o) = select_sheet(None, None, doc_dir, None, &names(&many));
+    assert_eq!((c, o), (SheetChoice::Default, SheetOrigin::Default));
+
+    // The project points at one of them, as KiCad writes it.
+    let dir = tempfile::tempdir().unwrap();
+    let pro = dir.path().join("b.kicad_pro");
+    std::fs::write(
+        &pro,
+        r#"{"board":{"design_settings":{}},"pcbnew":{"page_layout_descr_file":"kicad-embed://sheet-b.kicad_wks"}}"#,
+    )
+    .unwrap();
+    let p = Project::load(&pro).unwrap();
+    let proj = Some((&p, dir.path()));
+    let (c, o) = select_sheet(None, None, doc_dir, proj, &names(&many));
+    assert_eq!(
+        (&c, o),
+        (
+            &SheetChoice::Embedded("sheet-b.kicad_wks".into()),
+            SheetOrigin::Project
+        )
+    );
+    let w = load(&c, Some(&many)).unwrap();
+    assert!(has_text(&w, "EMBEDDED SHEET B"));
+
+    // Overrides still win, and name an embedded sheet themselves.
+    let (c, o) = select_sheet(
+        Some("kicad-embed://sheet-a.kicad_wks"),
+        None,
+        doc_dir,
+        proj,
+        &names(&many),
+    );
+    assert_eq!(
+        (&c, o),
+        (
+            &SheetChoice::Embedded("sheet-a.kicad_wks".into()),
+            SheetOrigin::Page
+        )
+    );
+    let (c, o) = select_sheet(None, Some("embedded"), doc_dir, None, &names(&one));
+    assert_eq!(
+        (&c, o),
+        (
+            &SheetChoice::Embedded("sheet-a.kicad_wks".into()),
+            SheetOrigin::Document
+        )
+    );
+    // `embedded` with several is not a choice: loading says so and lists
+    // them.
+    let (c, _) = select_sheet(None, Some("embedded"), doc_dir, None, &names(&many));
+    assert_eq!(c, SheetChoice::Embedded(String::new()));
+    let e = load(&c, Some(&many)).unwrap_err().to_string();
+    assert!(e.contains("sheet-a.kicad_wks, sheet-b.kicad_wks"), "{e}");
+    // A file override beats the board's own sheet.
+    let (c, o) = select_sheet(Some("own.kicad_wks"), None, doc_dir, None, &names(&one));
+    assert_eq!(
+        (c, o),
+        (
+            SheetChoice::File(doc_dir.join("own.kicad_wks")),
+            SheetOrigin::Page
+        )
+    );
+
+    // Pointing at a file that is not there, or at one that is not a
+    // worksheet: an error that says which.
+    let e = load(&SheetChoice::Embedded("nope".into()), Some(&many))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("no file named nope"), "{e}");
+    let e = load(&SheetChoice::Embedded("part.step".into()), Some(&many))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("embedded as model"), "{e}");
+    let e = load(&SheetChoice::Embedded("sheet-a.kicad_wks".into()), None)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("board is not loaded"), "{e}");
+
+    // A board that carries a damaged sheet: the error names the file.
+    let bad = Board::load(fixtures.join("damaged.kicad_pcb")).unwrap();
+    let e = load(
+        &SheetChoice::Embedded("bad-zstd.kicad_wks".into()),
+        Some(&bad),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        e.contains("bad-zstd.kicad_wks") && e.contains("zstd"),
+        "{e}"
+    );
 }

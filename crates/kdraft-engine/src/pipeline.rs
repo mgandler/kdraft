@@ -321,16 +321,41 @@ pub fn kicad_sheets(
             s.doc().sheet.as_deref(),
             &doc_dir,
             s.project().map(|(p, d)| (p, d.as_path())),
+            &crate::session::worksheet_names(&board),
         );
+        // kicad-cli needs a path: a sheet carried in the board is written
+        // into the cache (once per content) and that file is passed.
+        let sheet_file = match &choice {
+            SheetChoice::File(f) => Some(f.clone()),
+            SheetChoice::Default => None,
+            SheetChoice::Embedded(name) => {
+                let file = if name.is_empty() {
+                    board.embedded_worksheets().first().copied()
+                } else {
+                    board.embedded_file(name)
+                };
+                match file.map(|f| kdraft_source::extract_embedded(&Cache::new(cache), f)) {
+                    Some(Ok(p)) => Some(p),
+                    other => {
+                        let why = match other {
+                            Some(Err(e)) => e.to_string(),
+                            _ => format!("the board carries no worksheet named {name}"),
+                        };
+                        notes.push(format!(
+                            "page {}: the embedded drawing sheet could not be given to kicad-cli ({why}); the default sheet is plotted",
+                            i + 1
+                        ));
+                        None
+                    }
+                }
+            }
+        };
         let req = SvgExport {
             layers: vec!["Edge.Cuts".to_string()],
             black_and_white: true,
             page_size_mode: PageSizeMode::Sheet,
             exclude_drawing_sheet: false,
-            drawing_sheet: match choice {
-                SheetChoice::File(f) => Some(f),
-                SheetChoice::Default => None,
-            },
+            drawing_sheet: sheet_file,
             ..Default::default()
         };
         let job = req.job(&pcb, &k.cli)?;

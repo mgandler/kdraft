@@ -204,6 +204,7 @@ enum DocCommand {
 fn project_sheet(
     board: &Path,
     caps: kdraft_source::Capabilities,
+    model: Option<&kdraft_board::Board>,
 ) -> Result<(
     kdraft_sheet::SheetChoice,
     kdraft_sheet::SheetOrigin,
@@ -216,22 +217,24 @@ fn project_sheet(
         )),
         None => None,
     };
+    let worksheets: Vec<String> = model
+        .map(|b| {
+            b.embedded_worksheets()
+                .iter()
+                .map(|f| f.name.clone())
+                .collect()
+        })
+        .unwrap_or_default();
     let (choice, origin) = kdraft_sheet::select_sheet(
         None,
         None,
         Path::new("."),
         project.as_ref().map(|(p, d)| (p, d.as_path())),
+        &worksheets,
     );
-    let sheet = kdraft_sheet::load(&choice)
-        .with_context(|| format!("loading sheet {}", sheet_name(&choice)))?;
+    let sheet = kdraft_sheet::load(&choice, model)
+        .with_context(|| format!("loading sheet {}", choice.name()))?;
     Ok((choice, origin, sheet))
-}
-
-fn sheet_name(c: &kdraft_sheet::SheetChoice) -> String {
-    match c {
-        kdraft_sheet::SheetChoice::Default => "KiCad default".to_string(),
-        kdraft_sheet::SheetChoice::File(p) => p.display().to_string(),
-    }
 }
 
 fn origin_name(o: kdraft_sheet::SheetOrigin) -> &'static str {
@@ -239,6 +242,7 @@ fn origin_name(o: kdraft_sheet::SheetOrigin) -> &'static str {
         kdraft_sheet::SheetOrigin::Page => "page",
         kdraft_sheet::SheetOrigin::Document => "document",
         kdraft_sheet::SheetOrigin::Project => "project",
+        kdraft_sheet::SheetOrigin::Board => "the board itself",
         kdraft_sheet::SheetOrigin::Default => "default",
     }
 }
@@ -527,7 +531,6 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 );
             }
             let caps = kdraft_source::Capabilities::of(&format);
-            let (choice, origin, _) = project_sheet(&board, caps)?;
             let reg = kdraft_engine::Registry::new();
             // The schematic BOM, so `doc new` and `export` number the BOM
             // from the same source.
@@ -593,14 +596,35 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 .first()
                 .and_then(|p| p.views().next())
                 .map(|v| v.scale);
+            let (choice, origin, _) = project_sheet(&board, caps, s.board())?;
             println!(
                 "wrote {} ({} pages, view scale {}; sheet {} from {})",
                 output.display(),
                 doc.pages.len(),
                 scale.map_or("-".to_string(), report::fmt_scale),
-                sheet_name(&choice),
+                choice.name(),
                 origin_name(origin)
             );
+            // Nothing picked a sheet although the board carries some: say
+            // which, since `document.set_sheet` takes their names.
+            if origin == kdraft_sheet::SheetOrigin::Default {
+                let names = s.board().map(kdraft_engine::session::worksheet_names);
+                if let Some(names) = names.filter(|n| !n.is_empty()) {
+                    println!(
+                        "note: the board carries {} ({}); choose one with document.set_sheet",
+                        if names.len() == 1 {
+                            "a drawing sheet".to_string()
+                        } else {
+                            format!("{} drawing sheets", names.len())
+                        },
+                        names
+                            .iter()
+                            .map(|n| format!("kicad-embed://{n}"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                }
+            }
             Ok(ExitCode::SUCCESS)
         }
         Command::Export {

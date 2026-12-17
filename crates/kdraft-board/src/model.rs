@@ -55,8 +55,25 @@ pub struct Board {
     pub art: Vec<LayerArt>,
     pub outline: Outline,
     pub hash: BoardHash,
+    /// Files carried inside the board file (KiCad 9 and newer).
+    pub embedded: Vec<crate::embedded::EmbeddedFile>,
     /// Things kdraft read but could not interpret; never fatal.
     pub warnings: Vec<String>,
+}
+
+impl Board {
+    /// The embedded worksheets, in file order.
+    pub fn embedded_worksheets(&self) -> Vec<&crate::embedded::EmbeddedFile> {
+        self.embedded
+            .iter()
+            .filter(|f| f.kind == crate::embedded::EmbeddedKind::Worksheet)
+            .collect()
+    }
+
+    /// The embedded file of that name.
+    pub fn embedded_file(&self, name: &str) -> Option<&crate::embedded::EmbeddedFile> {
+        self.embedded.iter().find(|f| f.name == name)
+    }
 }
 
 /// A hole read from a drill layer (ODB++), not owned by a pad or via.

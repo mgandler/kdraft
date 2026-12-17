@@ -180,6 +180,20 @@ pub enum SheetChoice {
     /// The built-in default (KiCad's default sheet).
     Default,
     File(PathBuf),
+    /// A worksheet carried inside the board file, by its name there.
+    Embedded(String),
+}
+
+impl SheetChoice {
+    /// How to name this sheet to a person.
+    pub fn name(&self) -> String {
+        match self {
+            SheetChoice::Default => "KiCad default".to_string(),
+            SheetChoice::File(p) => p.display().to_string(),
+            SheetChoice::Embedded(n) if n.is_empty() => "embedded in the board".to_string(),
+            SheetChoice::Embedded(n) => format!("{n} (embedded in the board)"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -188,6 +202,9 @@ pub enum SheetOrigin {
     Page,
     Document,
     Project,
+    /// The board's only embedded worksheet, with nothing else choosing
+    /// a sheet.
+    Board,
     Default,
 }
 
@@ -195,18 +212,46 @@ pub enum SheetOrigin {
 /// default explicitly.
 pub const DEFAULT_SHEET: &str = "default";
 
+/// Value of a page or document sheet setting that selects the board's
+/// only embedded worksheet (`kicad-embed://<name>` names one of several).
+pub const EMBEDDED_SHEET: &str = "embedded";
+
+/// The embedded worksheet a setting names: `kicad-embed://<name>`, or
+/// [`EMBEDDED_SHEET`] for the board's only one (`embedded` names the
+/// single worksheet; with none or several it stays unresolved and
+/// loading says so).
+pub fn embedded_choice(setting: &str, worksheets: &[String]) -> Option<SheetChoice> {
+    if let Some(name) = kdraft_board::embed_link_name(setting) {
+        return Some(SheetChoice::Embedded(name.to_string()));
+    }
+    if setting == EMBEDDED_SHEET {
+        return Some(SheetChoice::Embedded(match worksheets {
+            [one] => one.clone(),
+            _ => String::new(),
+        }));
+    }
+    None
+}
+
 /// Selection order: page override, document override, the project's board
-/// sheet, the built-in default. Overrides are paths relative to the
-/// document folder, or [`DEFAULT_SHEET`].
+/// sheet, the board's own embedded worksheet, the built-in default.
+/// Overrides are paths relative to the document folder, [`DEFAULT_SHEET`],
+/// [`EMBEDDED_SHEET`] or `kicad-embed://<name>`. `worksheets` are the
+/// names of the worksheets the board file carries, in file order: when
+/// nothing else chooses a sheet and the board carries exactly one, that
+/// one is used (as KiCad does for a board whose project points at it).
 pub fn select_sheet(
     page: Option<&str>,
     document: Option<&str>,
     doc_dir: &Path,
     project: Option<(&Project, &Path)>,
+    worksheets: &[String],
 ) -> (SheetChoice, SheetOrigin) {
     let choose = |s: &str| {
         if s == DEFAULT_SHEET {
             SheetChoice::Default
+        } else if let Some(c) = embedded_choice(s, worksheets) {
+            c
         } else {
             SheetChoice::File(resolve_path(s, doc_dir))
         }
@@ -219,11 +264,24 @@ pub fn select_sheet(
     }
     if let Some((proj, dir)) = project {
         if let Some(s) = &proj.board_sheet {
+            // KiCad writes `kicad-embed://<name>` when the project uses a
+            // sheet carried in the board.
+            if let Some(name) = kdraft_board::embed_link_name(s) {
+                return (
+                    SheetChoice::Embedded(name.to_string()),
+                    SheetOrigin::Project,
+                );
+            }
             return (
                 SheetChoice::File(resolve_path(s, dir)),
                 SheetOrigin::Project,
             );
         }
+    }
+    // A board handed over alone: its own worksheet, when there is no
+    // doubt which one is meant.
+    if let [one] = worksheets {
+        return (SheetChoice::Embedded(one.clone()), SheetOrigin::Board);
     }
     (SheetChoice::Default, SheetOrigin::Default)
 }

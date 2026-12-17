@@ -18,7 +18,7 @@ pub mod settings;
 mod source;
 pub mod stub;
 
-pub use cache::{Cache, CacheKey};
+pub use cache::{extract_embedded, Cache, CacheKey};
 pub use error::SourceError;
 pub use format::{
     detect_format, fingerprint, load_board, unavailable_reason, BoardFormat, Capabilities,

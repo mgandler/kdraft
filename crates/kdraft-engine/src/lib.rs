@@ -39,6 +39,8 @@ mod tests_black;
 #[cfg(test)]
 mod tests_callout;
 #[cfg(test)]
+mod tests_embedded;
+#[cfg(test)]
 mod tests_geom;
 #[cfg(test)]
 mod tests_images;

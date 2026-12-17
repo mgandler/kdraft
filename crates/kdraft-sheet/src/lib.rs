@@ -10,7 +10,8 @@ mod wks;
 
 pub use error::SheetError;
 pub use project::{
-    net_pattern_match, resolve_path, select_sheet, Project, SheetChoice, SheetOrigin, DEFAULT_SHEET,
+    embedded_choice, net_pattern_match, resolve_path, select_sheet, Project, SheetChoice,
+    SheetOrigin, DEFAULT_SHEET, EMBEDDED_SHEET,
 };
 pub use resolve::{increment_label, PageSpec, ResolvedSheet, SLine, SPolygon, SRect, SText};
 pub use vars::{legacy_to_vars, PageInfo, TextVars};
@@ -24,8 +25,12 @@ pub fn default_sheet() -> Result<WksFile, SheetError> {
     WksFile::parse(DEFAULT_SHEET_TEXT)
 }
 
-/// Loads the chosen sheet.
-pub fn load(choice: &SheetChoice) -> Result<WksFile, SheetError> {
+/// Loads the chosen sheet; `board` is needed for a sheet carried inside
+/// the board file.
+pub fn load(
+    choice: &SheetChoice,
+    board: Option<&kdraft_board::Board>,
+) -> Result<WksFile, SheetError> {
     match choice {
         SheetChoice::Default => default_sheet(),
         SheetChoice::File(p) => {
@@ -34,6 +39,44 @@ pub fn load(choice: &SheetChoice) -> Result<WksFile, SheetError> {
                 path: p.clone(),
                 source,
             })?;
+            WksFile::parse(&text)
+        }
+        SheetChoice::Embedded(name) => {
+            let board =
+                board.ok_or_else(|| SheetError::Embedded("the board is not loaded".to_string()))?;
+            let sheets = board.embedded_worksheets();
+            let file = if name.is_empty() {
+                match sheets.as_slice() {
+                    [one] => *one,
+                    [] => {
+                        return Err(SheetError::Embedded(
+                            "the board carries no drawing sheet".to_string(),
+                        ))
+                    }
+                    many => {
+                        let names: Vec<&str> = many.iter().map(|f| f.name.as_str()).collect();
+                        return Err(SheetError::Embedded(format!(
+                            "the board carries {} drawing sheets ({}); name one with kicad-embed://<name>",
+                            many.len(),
+                            names.join(", ")
+                        )));
+                    }
+                }
+            } else {
+                board.embedded_file(name).ok_or_else(|| {
+                    SheetError::Embedded(format!("the board carries no file named {name}"))
+                })?
+            };
+            if file.kind != kdraft_board::EmbeddedKind::Worksheet {
+                return Err(SheetError::Embedded(format!(
+                    "{} is embedded as {}, not a drawing sheet",
+                    file.name,
+                    file.kind.as_str()
+                )));
+            }
+            let text = file
+                .text()
+                .map_err(|e| SheetError::Embedded(format!("{}: {e}", file.name)))?;
             WksFile::parse(&text)
         }
     }

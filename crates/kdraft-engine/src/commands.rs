@@ -114,8 +114,8 @@ pub(crate) fn register(r: &mut Registry) {
         document_set_snap_grid,
     );
     r.add(
-        spec("document.set_sheet", "Set document sheet", Edit, "Sets the document-wide drawing sheet (.kicad_wks path relative to the document, or `default`); null clears it.",
-            vec![opt("sheet", T::String, "sheet path or `default`; omit or null to clear")]),
+        spec("document.set_sheet", "Set document sheet", Edit, "Sets the document-wide drawing sheet: a .kicad_wks path relative to the document, `default` for KiCad's built-in sheet, `embedded` for the board's only embedded sheet, or `kicad-embed://<name>` for one of several; null clears it.",
+            vec![opt("sheet", T::String, "sheet path, `default`, `embedded` or `kicad-embed://<name>`; omit or null to clear")]),
         document_set_sheet,
     );
 
@@ -194,10 +194,14 @@ pub(crate) fn register(r: &mut Registry) {
             "page.set_sheet",
             "Set page sheet",
             Edit,
-            "Sets a page's drawing sheet override; null clears it.",
+            "Sets a page's drawing sheet override: a .kicad_wks path relative to the document, `default`, `embedded` (the board's only embedded sheet) or `kicad-embed://<name>`; null clears it.",
             vec![
                 opt("page", T::Id, "page id (default: current)"),
-                opt("sheet", T::String, "sheet path or `default`; omit to clear"),
+                opt(
+                    "sheet",
+                    T::String,
+                    "sheet path, `default`, `embedded` or `kicad-embed://<name>`; omit to clear",
+                ),
             ],
         ),
         page_set_sheet,

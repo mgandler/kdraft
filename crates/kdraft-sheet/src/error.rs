@@ -15,4 +15,6 @@ pub enum SheetError {
     NotASheet { found: Option<String> },
     #[error("{path}: not a KiCad project file: {message}")]
     Project { path: PathBuf, message: String },
+    #[error("drawing sheet embedded in the board: {0}")]
+    Embedded(String),
 }

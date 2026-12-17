@@ -9,6 +9,7 @@ pub mod copper;
 mod diff;
 mod drill;
 pub mod edit;
+pub mod embedded;
 mod error;
 pub mod geom;
 mod model;
@@ -28,6 +29,7 @@ pub use drill::{
     ToolGroup,
 };
 pub use edit::{hide_fab_texts, FabTextShow};
+pub use embedded::{embed_link_name, EmbeddedFile, EmbeddedKind, EMBED_PREFIX};
 pub use error::BoardError;
 pub use model::*;
 
@@ -86,3 +88,5 @@ mod ext_tests;
 mod tests;
 #[cfg(test)]
 mod tests_copper;
+#[cfg(test)]
+mod tests_embedded;

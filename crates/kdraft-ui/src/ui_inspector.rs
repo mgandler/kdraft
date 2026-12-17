@@ -291,17 +291,53 @@ impl App {
                 );
             });
             let (_, origin, msg) = self.s.sheet_for_page(pi);
+            // Worksheets the board file carries (KiCad 9 and newer).
+            let embedded: Vec<String> = self
+                .s
+                .board()
+                .map(kdraft_engine::session::worksheet_names)
+                .unwrap_or_default();
+            // The page's own setting, else the document's.
+            let setting = page.sheet.clone().or_else(|| self.s.doc().sheet.clone());
+            let name = sheet_label(setting.as_deref(), origin, &embedded);
             ui.horizontal(|ui| {
                 Self::label_row(ui, "Sheet");
-                let name = page.sheet.as_deref().map_or_else(
-                    || format!("{origin:?}"),
-                    |s| s.rsplit(['/', '\\']).next().unwrap_or(s).to_string(),
-                );
                 ui.label(
                     egui::RichText::new(w::elide(ui, &name, text::body(), 90.0)).font(text::body()),
-                );
-                if w::button(ui, None, "Choose…", false, true).clicked() {
-                    self.app_act(crate::actions::AppAct::ChooseSheet);
+                )
+                .on_hover_text(&name);
+                // With sheets inside the board, the button offers them
+                // beside a file; without, it opens the file dialog.
+                let r = w::button(ui, None, "Choose…", false, true);
+                if embedded.is_empty() {
+                    if r.clicked() {
+                        self.app_act(crate::actions::AppAct::ChooseSheet);
+                    }
+                } else {
+                    let mut pick: Option<serde_json::Value> = None;
+                    let mut file = false;
+                    egui::Popup::menu(&r).show(|ui| {
+                        ui.set_min_width(220.0);
+                        if ui.button("From a file…").clicked() {
+                            file = true;
+                        }
+                        for n in &embedded {
+                            if ui.button(format!("{n} (in the board)")).clicked() {
+                                pick = Some(json!({
+                                    "sheet": format!("{}{n}", kdraft_board::EMBED_PREFIX)
+                                }));
+                            }
+                        }
+                        if ui.button("KiCad's default sheet").clicked() {
+                            pick = Some(json!({ "sheet": "default" }));
+                        }
+                    });
+                    if file {
+                        self.app_act(crate::actions::AppAct::ChooseSheet);
+                    }
+                    if let Some(args) = pick {
+                        self.cmd("page.set_sheet", args);
+                    }
                 }
                 if page.sheet.is_some()
                     && w::icon_button(
@@ -1801,5 +1837,40 @@ impl App {
                 ui.label("No editable geometry for this shape yet.");
             }
         }
+    }
+}
+
+/// What the Sheet row says: the sheet's name, and where the choice came
+/// from when nothing on the page or document chose it.
+pub(crate) fn sheet_label(
+    setting: Option<&str>,
+    origin: kdraft_sheet::SheetOrigin,
+    embedded: &[String],
+) -> String {
+    use kdraft_sheet::SheetOrigin as O;
+    if let Some(s) = setting.filter(|s| !s.is_empty()) {
+        if let Some(n) = kdraft_board::embed_link_name(s) {
+            return format!("{n} (in the board)");
+        }
+        if s == kdraft_sheet::EMBEDDED_SHEET {
+            return match embedded {
+                [one] => format!("{one} (in the board)"),
+                _ => "in the board".to_string(),
+            };
+        }
+        if s == kdraft_sheet::DEFAULT_SHEET {
+            return "KiCad default".to_string();
+        }
+        return s.rsplit(['/', '\\']).next().unwrap_or(s).to_string();
+    }
+    match origin {
+        O::Page => "from the page".to_string(),
+        O::Document => "from the document".to_string(),
+        O::Project => "from the project".to_string(),
+        O::Board => match embedded {
+            [one] => format!("{one} (in the board)"),
+            _ => "in the board".to_string(),
+        },
+        O::Default => "KiCad default".to_string(),
     }
 }

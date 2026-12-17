@@ -88,6 +88,19 @@ pub struct HoleCounts {
     pub drill_sizes: usize,
 }
 
+/// One file carried inside the board.
+#[derive(Serialize)]
+pub struct EmbeddedSummary {
+    pub name: String,
+    pub kind: String,
+    /// Size as stored in the board (base64 of the compressed file).
+    pub stored_bytes: usize,
+    /// Size of the file itself, from the compressed data's header.
+    pub bytes: Option<u64>,
+    /// How KiCad (and kdraft) refer to it.
+    pub link: String,
+}
+
 #[derive(Serialize)]
 pub struct InspectReport {
     pub file: String,
@@ -104,6 +117,7 @@ pub struct InspectReport {
     pub vias: ViaCounts,
     pub holes: HoleCounts,
     pub title_block: TitleBlock,
+    pub embedded: Vec<EmbeddedSummary>,
     pub warnings: Vec<String>,
 }
 
@@ -183,6 +197,17 @@ pub fn inspect(path: &Path, b: &Board) -> InspectReport {
         vias: vc,
         holes: hc,
         title_block: b.title_block.clone(),
+        embedded: b
+            .embedded
+            .iter()
+            .map(|f| EmbeddedSummary {
+                name: f.name.clone(),
+                kind: f.kind.as_str().to_string(),
+                stored_bytes: f.stored_bytes,
+                bytes: f.stated_size(),
+                link: f.link(),
+            })
+            .collect(),
         warnings: b.warnings.clone(),
     }
 }
@@ -296,6 +321,19 @@ pub fn inspect_text(r: &InspectReport) -> String {
     );
     for (k, c) in &t.comments {
         let _ = writeln!(s, "             comment {k}: {c}");
+    }
+    for (i, f) in r.embedded.iter().enumerate() {
+        let _ = writeln!(
+            s,
+            "{:<12} {} ({}, {}, stored {}) {}",
+            if i == 0 { "embedded:" } else { "" },
+            f.name,
+            f.kind,
+            f.bytes
+                .map_or("size unknown".to_string(), |b| format!("{b} bytes")),
+            f.stored_bytes,
+            f.link
+        );
     }
     for w in &r.warnings {
         let _ = writeln!(s, "warning:     {w}");

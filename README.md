@@ -92,9 +92,11 @@ by a person; `docs/PLAN.md` holds the architecture and the roadmap.
 ## What it does
 
 - **Pages and sheets.** Any number of pages, each on KiCad's default
-  drawing sheet, the project's sheet or your own `.kicad_wks`. Pages are
-  reordered by dragging; items align, distribute and snap (0.5 mm grid,
-  anchors of other items).
+  drawing sheet, the project's sheet, a sheet carried inside the board
+  file (KiCad 9 and newer embed `.kicad_wks` files in a `.kicad_pcb`;
+  a board handed over alone brings its sheet with it) or your own
+  `.kicad_wks` (`docs/EMBEDDED.md`). Pages are reordered by dragging;
+  items align, distribute and snap (0.5 mm grid, anchors of other items).
 - **Views of the board.** Fabrication, assembly top and bottom (reference
   designators placed without overlaps), drill drawing with one symbol per
   tool, single-layer views, and 3D views rendered by KiCad. With
@@ -385,6 +387,7 @@ Linked as Cargo dependencies, not copied. The direct ones:
 | [png](https://github.com/image-rs/image-png) 0.18, [zune-jpeg](https://github.com/etemesi254/zune-image) 0.5, [gif](https://github.com/image-rs/image-gif) 0.14, [image-webp](https://github.com/image-rs/image-webp) 0.2 | Decoding pictures for the screen and PNG output (also used by krilla) | MIT OR Apache-2.0 (zune-jpeg also Zlib) |
 | [arboard](https://github.com/1Password/arboard) 3 and smithay-clipboard (through eframe's clipboard feature) | Clipboard: pasting pictures and text | MIT OR Apache-2.0 (smithay-clipboard: MIT) |
 | [roxmltree](https://github.com/RazrFalcon/roxmltree) 0.21 | Reading KiCad's SVG plots | MIT OR Apache-2.0 |
+| [ruzstd](https://github.com/KillingSpark/zstd-rs) 0.9 | Reading files embedded in a `.kicad_pcb` (zstd, decoding only) | MIT |
 | [rfd](https://github.com/PolyMeilex/rfd) 0.18 | Native file dialogs | MIT |
 | [clap](https://github.com/clap-rs/clap) 4 | Command-line parsing | MIT OR Apache-2.0 |
 | [serde, serde_json](https://github.com/serde-rs/serde) 1 | Settings, command arguments | MIT OR Apache-2.0 |

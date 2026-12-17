@@ -1052,6 +1052,7 @@ pub fn board(job: &Job, step: &str) -> R<Board> {
     let mut comments = BTreeMap::new();
     comments.insert(1, format!("ODB++ step {step}"));
     Ok(Board {
+        embedded: Vec::new(),
         version: 0,
         generator: Some(format!("ODB++ {}", job.info.version())),
         generator_version: job.info.save_app.clone(),

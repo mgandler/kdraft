@@ -11,6 +11,7 @@ license.workspace = true
 kdraft-sexpr.workspace = true
 thiserror.workspace = true
 blake3.workspace = true
+ruzstd.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

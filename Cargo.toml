@@ -47,6 +47,8 @@ flate2 = "1"
 i_overlay = "9"
 tempfile = "3"
 roxmltree = "0.21"
+# Embedded files in .kicad_pcb are zstd-compressed (decoding only).
+ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
 ttf-parser = "0.25"
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }

@@ -177,7 +177,7 @@ which does not belong in the document model.
 - `.kicad_pro`: `text_variables`, `pcbnew.page_layout_descr_file` (the
   schematic one is read for information only); path resolution with
   `${KIPRJMOD}`, relative paths, `\` separators. `select_sheet()`: page,
-  document, project, default.
+  document, project, the board's own embedded sheet, default.
 - Built-in default: KiCad's own default drawing sheet, extracted verbatim
   from `common/drawing_sheet/drawing_sheet_default_description.cpp`
   (identical in 9.0.9 and 10.0.8), GPL-2.0-or-later, attribution in
@@ -1155,6 +1155,58 @@ screenshots. Formats and limits: `docs/PICTURES.md`.
   families (IBM Plex Sans is bundled without italic); copying pictures
   or items to the clipboard; pasted pictures are not moved along on Save
   as (links are rewritten instead).
+
+## Drawing sheets carried inside the board (2026-12-17)
+
+A `.kicad_pcb` of KiCad 9 or newer can carry files (`embedded_files`):
+worksheets, 3D models, fonts, datasheets. kdraft reads them and can draw
+on an embedded sheet. Nobody has used this by hand; checked here with
+tests, CLI exports and headless editor screenshots.
+
+- Format (zstd level 15, base64 in 76-column lines between `|` markers,
+  types worksheet/model/font/datasheet/other, `kicad-embed://<name>`
+  links, 128-bit MurmurHash3 checksum) taken from KiCad's own source,
+  `common/embedded_files.cpp` and `include/embedded_files.h` of the
+  GitHub mirror (seed 0xABBA2345). **No KiCad was available here**, so
+  no board written by KiCad was read: the fixtures in `fixtures/embedded`
+  are written by `scripts/make-embedded-fixture.py` with the system's
+  libzstd and that seed.
+- Fixed in review (checked by hand with the CLI on the three fixtures):
+  a sheet that cannot be loaded was reported once per page and named
+  itself as a Rust value (`Embedded("bad-zstd.kicad_wks")`); it is now
+  reported once per session, in plain words. `doc new` on a board that
+  carries sheets none of which is chosen now lists their
+  `kicad-embed://` names, which is what `document.set_sheet` takes.
+- The checksum is stored and not checked (a wrong one should not cost a
+  drawing). Damaged base64, damaged zstd, a file without data, a
+  duplicate name or data that decompresses past 256 MB each give a
+  message naming the file; the board stays usable.
+- Payloads are decoded on demand and kept, so a board carrying a large
+  model opens as fast as one without; `stated_size` reads the size from
+  the zstd header without decoding.
+- `select_sheet()` order is now page, document, project
+  (`kicad-embed://name` understood), the board's only embedded worksheet,
+  default. The last rule is kdraft's own, for a board handed over without
+  a project file; with several worksheets and nothing choosing, the
+  default sheet is used (no silent pick). Page and document settings also
+  take `kicad-embed://<name>` and `embedded`.
+- kicad-cli is given a real file: the sheet is written into the drawing
+  cache, keyed by its contents, and passed as `--drawing-sheet`.
+- `kdraft inspect` lists name, type, size and link per embedded file
+  (text and JSON).
+- Editor: the page inspector's Sheet row names the sheet and says when it
+  is the board's; with embedded sheets the "Choose…" button opens a menu
+  (From a file…, each sheet, KiCad's default).
+- Tests: board parsing (one sheet, mixed types, damaged, limit), decoding
+  against the file the fixture was made from, selection (board alone,
+  project link, overrides, several), the sheet actually drawn, the
+  `kicad-embed://` setting through the file, the extraction for kicad-cli
+  with a fake runner (and that it is written once), CLI inspect text and
+  JSON, `doc new` reporting the origin.
+- Dependency: ruzstd 0.9 (MIT, pure Rust, decoding only).
+- Not done: embedded 3D models are listed but not drawn (the natural
+  next step for the STEP side), embedded fonts are listed but not used,
+  and kdraft never writes embedded files. See `docs/EMBEDDED.md`.
 
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 

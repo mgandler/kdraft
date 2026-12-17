@@ -640,6 +640,14 @@ and writing program; KiCad-only controls (3D views, the Render row of
 views, kicad-cli) are disabled or replaced by a note saying why
 (`docs/ODB.md`, "In the editor").
 
+A board file can carry its drawing sheet inside it (KiCad 9 and newer).
+The page inspector's Sheet row says where the sheet comes from
+("frame.kicad_wks (in the board)"), and when the board carries sheets its
+"Choose…" button opens a short menu with them, "From a file…" and
+KiCad's default sheet instead of going straight to the file dialog. A
+board opened on its own with exactly one embedded sheet uses it without
+being asked. See `docs/EMBEDDED.md`.
+
 Open, Save as, Export PDF/PNG/SVG and the drawing sheet use native file
 dialogs through `rfd` 0.18 on their own thread (the UI keeps running):
 the Windows common item dialog (windows-sys, no extra setup) and the XDG
