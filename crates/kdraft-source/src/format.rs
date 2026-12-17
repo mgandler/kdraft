@@ -51,7 +51,10 @@ pub fn unavailable_reason(format: &BoardFormat) -> Option<&'static str> {
 /// `matrix/matrix`, or an archive holding one) or a KiCad board.
 pub fn detect_format(path: &Path) -> BoardFormat {
     if kdraft_odb::is_job(path) {
-        BoardFormat::Odb { step: None }
+        BoardFormat::Odb {
+            step: None,
+            outline: None,
+        }
     } else {
         BoardFormat::Kicad
     }
@@ -63,7 +66,9 @@ pub fn detect_format(path: &Path) -> BoardFormat {
 pub fn load_board(path: &Path, format: &BoardFormat) -> Result<Board, SourceError> {
     match format {
         BoardFormat::Kicad => Ok(Board::load(path)?),
-        BoardFormat::Odb { step } => Ok(kdraft_odb::load_board(path, step.as_deref())?.0),
+        BoardFormat::Odb { step, outline } => {
+            Ok(kdraft_odb::load_board_with(path, step.as_deref(), outline.as_deref())?.0)
+        }
     }
 }
 
@@ -93,7 +98,13 @@ mod tests {
     fn detects_reads_and_fingerprints_both_formats() {
         let job = root().join("fixtures/odb/minimal");
         let f = detect_format(&job);
-        assert_eq!(f, BoardFormat::Odb { step: None });
+        assert_eq!(
+            f,
+            BoardFormat::Odb {
+                step: None,
+                outline: None,
+            }
+        );
         let b = load_board(&job, &f).unwrap();
         assert_eq!(b.footprints.len(), 4);
         assert_eq!(fingerprint(&job, &f).unwrap(), b.hash);
@@ -101,6 +112,7 @@ mod tests {
         assert!(unavailable_reason(&f).is_some());
         let named = BoardFormat::Odb {
             step: Some("pcb".into()),
+            outline: None,
         };
         assert_eq!(
             load_board(&job, &named)
@@ -115,6 +127,7 @@ mod tests {
             &job,
             &BoardFormat::Odb {
                 step: Some("nope".into()),
+                outline: None,
             },
         )
         .unwrap_err();
@@ -133,7 +146,10 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let src = root().join("fixtures/odb/minimal");
         copy_dir(&src, t.path());
-        let f = BoardFormat::Odb { step: None };
+        let f = BoardFormat::Odb {
+            step: None,
+            outline: None,
+        };
         let a = fingerprint(t.path(), &f).unwrap();
         let p = t.path().join("steps/pcb/layers/top/attrlist");
         std::fs::write(&p, "UNITS=MM\n.copper_weight=70\n").unwrap();

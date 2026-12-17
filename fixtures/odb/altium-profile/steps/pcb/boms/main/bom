@@ -1,0 +1,114 @@
+# Hand-written from the ODB++ specification (bom file, pp. 99-103) for kdraft's tests.
+HEADER
+BRD
+REV
+HEADER_END
+
+DESC_ALIASES
+DESC_ALIASES_END
+
+RD_CPN
+REF R1
+LNFILE 1 kdraft.csv
+CPN CP-1001
+LNFILE 1 kdraft.csv
+
+REF U1
+LNFILE 2 kdraft.csv
+CPN CP-2001
+LNFILE 2 kdraft.csv
+
+REF C1
+LNFILE 3 kdraft.csv
+CPN CP-3001
+LNFILE 3 kdraft.csv
+
+RD_CPN_END
+
+CPN_MPN
+CPN CP-1001
+LNFILE 1 kdraft.csv
+VPL_MPN
+VPL_VND
+MPN RC0603FR-0710KL-ALT
+LNFILE 1 kdraft.csv
+VND OTHER
+LNFILE 1 kdraft.csv
+QLF 0
+CHS 0
+
+CPN CP-1001
+LNFILE 1 kdraft.csv
+VPL_MPN
+VPL_VND
+MPN RC0603FR-0710KL
+LNFILE 1 kdraft.csv
+VND YAGEO
+LNFILE 1 kdraft.csv
+QLF 1
+CHS 1
+
+CPN CP-2001
+LNFILE 2 kdraft.csv
+VPL_MPN
+VPL_VND
+MPN BSS138
+LNFILE 2 kdraft.csv
+VND onsemi
+LNFILE 2 kdraft.csv
+QLF 0
+CHS 0
+
+CPN CP-2001
+LNFILE 2 kdraft.csv
+VPL_MPN
+VPL_VND
+MPN BSS138BK
+LNFILE 2 kdraft.csv
+VND Nexperia
+LNFILE 2 kdraft.csv
+QLF 0
+CHS 0
+
+CPN_MPN_END
+
+CP
+CPN CP-1001
+LNFILE 1 kdraft.csv
+IPN IPN-10K
+LNFILE 1 kdraft.csv
+DSC RES 10K 1% 0603
+LNFILE 1 kdraft.csv
+DSC Thick film
+LNFILE 1 kdraft.csv
+DSC
+LNFILE 1 kdraft.csv
+PKG RC0603_10K
+LNFILE 1 kdraft.csv
+QNT 1
+ITEM 1
+
+CPN CP-2001
+LNFILE 2 kdraft.csv
+IPN
+LNFILE 2 kdraft.csv
+DSC N-MOSFET 50V SOT-23
+LNFILE 2 kdraft.csv
+PKG BSS138
+LNFILE 2 kdraft.csv
+QNT 1
+ITEM 2
+
+CPN CP-3001
+LNFILE 3 kdraft.csv
+IPN
+LNFILE 3 kdraft.csv
+DSC CAP 100N 0603
+LNFILE 3 kdraft.csv
+PKG CAP_100N
+LNFILE 3 kdraft.csv
+QNT 1
+ITEM 3
+
+CP_END
+FILE_END

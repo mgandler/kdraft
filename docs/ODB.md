@@ -197,7 +197,8 @@ version, program and the layer name map).
   samples: the rigid-flex job's stiffener, coverlays, documents and rout
   layer, sample_design's outline document and rout layer.
 - **Outline:** the step profile, arcs kept as arcs, holes in the profile
-  as cutouts.
+  as cutouts. The profile is first judged by the job's own content, see
+  "When the profile is not the board".
 - **Holes:** pads on drill layers are holes (round symbols) or slots
   (oval and rectangle symbols, size from the name); lines on drill layers
   are slots as long as the line plus the width. Plating comes from the
@@ -429,6 +430,88 @@ Settled by the figures:
 Still drawn as their bounding box with a note in O1 (their parameters are
 defined but corner rounding and indentations need more work): `cross`,
 `dogbone`, the home plates with corner radii.
+
+## When the profile is not the board
+
+ODB++ keeps the board shape in `steps/<step>/profile`, and that is what
+kdraft uses. Some writers put something else there. A job written by
+Altium Designer 26 carried a 54-segment circle of 10 mm diameter as the
+profile of a 213 x 137 mm board, with the real outline on the mechanical
+layer `BOARD_OUTLINE_M8` (matrix CONTEXT=MISC TYPE=DOCUMENT, four `L`
+records): everything kdraft built on the profile - board box, view
+scale, dimensions, the drawing set - came out wrong.
+
+So the profile is judged before it is used, by the components the job
+itself lists:
+
+- Fewer than **8 components**: the job says too little, the profile is
+  used whatever it looks like.
+- A component counts as **on the board** when its origin is inside the
+  profile, or within **1 mm** of the profile's bounding box (parts
+  overhang the edge, and the box keeps a notched or U-shaped board from
+  being condemned).
+- When **more than half** of them are off the board, the profile is not
+  this board and kdraft looks elsewhere.
+
+The outline is then looked for on a layer, in this order:
+
+1. a layer the matrix calls `ROUT`,
+2. a `DOCUMENT` (or unknown-type) layer whose **name reads like an
+   outline**: one of the words `board_outline`, `outline`, `profile`,
+   `contour`, `rout`, `edge`, with Altium's `_m<N>` mechanical-layer
+   suffix stripped (`BOARD_OUTLINE_M8`, `Outline`, `MECH-ROUT`); a name
+   holding `keep` or `keepout` never qualifies, however the rest reads.
+
+A layer qualifies when its lines, arcs and surfaces chain (ends within
+0.02 mm) into at least one **closed loop** that holds at least **90 %**
+of the components. Arcs are kept as arcs, as the profile path does. The
+first layer that qualifies is used.
+
+Nothing is invented: when no layer qualifies, the profile is used as it
+is, and the warning says so. kdraft never falls back to a rectangle
+around the features.
+
+What a genuinely small board sees: nothing. A 20 x 15 mm board with a
+part on a panel rail or two parts off it keeps its profile, because a
+majority must be off the board before anything happens, and because a
+replacement must hold nearly all the components. A board whose
+components mostly sit off it and where no layer draws a loop around them
+also keeps its profile, with a warning naming the share.
+
+Where it is said:
+
+- a warning when the board is read ("the step profile is not this board
+  (86% of the 14 components lie outside it); the outline was taken from
+  the layer BOARD_OUTLINE_M8"),
+- `kdraft inspect`: the size line names the source ("size: 213.00 x
+  137.00 mm (step PCB, from the layer BOARD_OUTLINE_M8)"), in the JSON
+  as `board.outline`,
+- `kdraft check`: `odb-outline` (a warning),
+- the editor: the Document section of the inspector has an **Outline**
+  row with the source under it, in the warning colour when the profile
+  was passed over.
+
+The choice is the user's in the end. The Outline row offers `automatic`
+(kdraft's rule), `profile` (the step profile, whatever it holds) and
+every layer of the job; the same is reachable from the command line and
+stored in the document:
+
+```
+kdraft cmd run d.kdraft --do document.set_odb_outline \
+    --args '{"outline": "BOARD_OUTLINE_M8"}' -o d.kdraft
+```
+
+```
+(source (odb "job" (step "PCB") (outline "BOARD_OUTLINE_M8")))
+```
+
+`null` (or no `outline` at all) means kdraft decides. The board is read
+again when it changes.
+
+Fixture: `fixtures/odb/altium-profile` is kdraft's own job of the same
+shape - a 6 mm circle as the profile of a 60 x 40 mm board, the outline
+on `BOARD_OUTLINE_M8`, and a keep-out layer that also draws a closed
+loop and must not be taken for the outline.
 
 ## Step choice
 

@@ -480,8 +480,9 @@ impl Session {
     ) -> R<Session> {
         let board = kdraft_source::load_board(board_path, format)?;
         let format = match format {
-            kdraft_doc::BoardFormat::Odb { .. } => kdraft_doc::BoardFormat::Odb {
+            kdraft_doc::BoardFormat::Odb { outline, .. } => kdraft_doc::BoardFormat::Odb {
                 step: board.origin.as_ref().and_then(|o| o.step.clone()),
+                outline: outline.clone(),
             },
             f => f.clone(),
         };
@@ -901,6 +902,13 @@ impl Session {
         self.pictures
             .set_dir(Some(dir_of(self.doc_path.as_deref())));
         self.saved_rev = rev;
+    }
+
+    /// The format the board is read with (how an ODB++ job is read: its
+    /// step and where the outline comes from). The caller reads the board
+    /// again for it to take effect.
+    pub fn set_board_format(&mut self, format: kdraft_doc::BoardFormat) {
+        self.board.format = format;
     }
 
     /// Re-reads the board file. Returns the semantic change against the

@@ -466,6 +466,7 @@ impl App {
                 }
                 v
             }
+
             _ => vec![(
                 "Source",
                 match &b.generator_version {
@@ -483,6 +484,56 @@ impl App {
                 .on_hover_text(v);
             });
         }
+        self.odb_outline_row(ui);
+    }
+
+    /// Where an ODB++ board's outline comes from, and a choice of it: the
+    /// step profile, or a layer of the job.
+    fn odb_outline_row(&mut self, ui: &mut egui::Ui) {
+        let Some(b) = self.s.board() else { return };
+        let Some(o) = b.origin.as_ref().filter(|o| o.kind == "odb") else {
+            return;
+        };
+        let from = o.outline_source.as_text();
+        let replaced = !o.outline_source.is_profile();
+        // The job's own layers, so one can be chosen by hand.
+        let mut names: Vec<String> = vec![S::ODB_OUTLINE_AUTO.to_string(), "profile".to_string()];
+        names.extend(o.layer_map.iter().map(|(_, src)| src.clone()));
+        let kdraft_doc::BoardFormat::Odb { outline, .. } = &self.s.doc().source.format else {
+            return;
+        };
+        let cur = match outline {
+            None => names[0].clone(),
+            Some(x) => x.clone(),
+        };
+        ui.horizontal(|ui| {
+            Self::label_row(ui, S::ODB_OUTLINE);
+            let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+            if let Some(k) = w::dropdown(ui, "odb-outline", &cur, &refs, 150.0) {
+                let v = if k == 0 {
+                    Value::Null
+                } else {
+                    Value::String(names[k].clone())
+                };
+                if self.cmd("document.set_odb_outline", json!({ "outline": v })) {
+                    self.run(crate::app::UiAction::ReloadBoard);
+                }
+            }
+        });
+        let note = if replaced {
+            format!("{} ({from})", S::ODB_OUTLINE_REPLACED)
+        } else {
+            format!("{} {from}", S::ODB_OUTLINE_FROM)
+        };
+        ui.label(
+            egui::RichText::new(note)
+                .font(text::small())
+                .color(if replaced {
+                    self.tokens().warning
+                } else {
+                    self.tokens().text_secondary
+                }),
+        );
     }
 
     // ------------------------------------------------------------ items

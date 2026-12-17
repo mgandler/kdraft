@@ -443,6 +443,24 @@ pub fn check(s: &mut Session) -> Report {
         return Report { findings: out };
     };
     out.extend(net_group_findings(s));
+    // An ODB++ job whose step profile was not the board: the outline the
+    // drawing is built on came from somewhere else.
+    if let Some(o) = board
+        .origin
+        .as_ref()
+        .filter(|o| !o.outline_source.is_profile())
+    {
+        out.push(Finding {
+            severity: Severity::Warning,
+            code: "odb-outline",
+            page: 0,
+            item: None,
+            message: format!(
+                "the step profile of this ODB++ job does not hold the board, so the outline was taken from {} (the Document section of the inspector can choose another)",
+                o.outline_source.as_text()
+            ),
+        });
+    }
     if let Some(h) = &s.doc().source.board_hash {
         if *h != board.hash.to_hex() {
             out.push(Finding {

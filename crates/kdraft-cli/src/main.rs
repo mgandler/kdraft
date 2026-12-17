@@ -332,6 +332,7 @@ fn format_of(path: &Path, step: Option<&str>) -> kdraft_source::BoardFormat {
     match kdraft_source::detect_format(path) {
         kdraft_source::BoardFormat::Odb { .. } => kdraft_source::BoardFormat::Odb {
             step: step.map(str::to_string),
+            outline: None,
         },
         f => f,
     }

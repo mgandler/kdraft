@@ -24,6 +24,13 @@ pub const PLOT_ODB_SHORT: &str = "From the job's features";
 pub const PLOT_ODB: &str = "Drawn from the job's features (plotting needs a KiCad board)";
 pub const SECTION_NO_VIEW: &str = "Start the cutting line on a model view";
 
+// ODB++ jobs
+pub const ODB_OUTLINE: &str = "Outline";
+pub const ODB_OUTLINE_AUTO: &str = "automatic";
+pub const ODB_OUTLINE_FROM: &str = "Taken from";
+pub const ODB_OUTLINE_REPLACED: &str =
+    "The step profile does not hold this board, so the outline was taken from a layer";
+
 // A view's name
 pub const VIEW_NAME: &str = "Name";
 pub const VIEW_NAME_SHOW: &str = "Show";

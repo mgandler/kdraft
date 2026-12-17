@@ -146,7 +146,11 @@ by a person; `docs/PLAN.md` holds the architecture and the roadmap.
   File > Open ODB++ job folder): outline, holes and drill table,
   components and BOM (also the job's own BOM files), layer stack, every
   layer's artwork with polarity, and net groups by the job's nets. A
-  job with several possible board steps asks which one to draw.
+  job with several possible board steps asks which one to draw. A step
+  profile that cannot be the board, as some Altium jobs write, is
+  noticed and the outline looked for on a rout or mechanical layer
+  instead, said in the warnings, in `kdraft inspect` and in the editor;
+  the layer can also be chosen by hand.
 - **Placement links.** A view can follow another view's position, scale,
   rotation and colours across pages. "Layer pages" creates one page per
   copper layer, all at the same place; Insert > Place layer views… puts

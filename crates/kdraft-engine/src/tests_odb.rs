@@ -33,7 +33,8 @@ fn new_document_for_a_job_saves_reopens_and_reloads() {
     assert_eq!(
         s.doc().source.format,
         BoardFormat::Odb {
-            step: Some("PCB".into())
+            step: Some("PCB".into()),
+            outline: None,
         }
     );
     assert_eq!(s.doc().source.board, "job");
@@ -281,4 +282,114 @@ fn net_groups_colour_a_job_in_all_modes() {
     assert!(off.contains("#1F77B4"));
     assert_eq!(red(&off), legends, "{} {}", red(&off), red(&all));
     assert!(red(&all) > legends);
+}
+
+/// A job whose step profile is not the board (as some writers leave it).
+fn altium_job() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/odb/altium-profile")
+}
+
+#[test]
+fn an_outline_from_a_layer_is_used_reported_and_can_be_chosen() {
+    let t = tempfile::tempdir().unwrap();
+    let j = t.path().join("job");
+    copy_dir(&altium_job(), &j);
+    let doc = t.path().join("job.kdraft");
+    let mut s =
+        Session::new_for_board_with(&j, Some(&doc), None, &Default::default(), None).unwrap();
+    // The board is the rectangle the mechanical layer draws, not the
+    // small circle in the profile.
+    let b = s.board().unwrap();
+    let bb = b.outline.bbox.unwrap();
+    assert_eq!((bb.width(), bb.height()), (60.0, 40.0));
+    assert_eq!(
+        b.origin.as_ref().unwrap().outline_source,
+        kdraft_board::OutlineSource::Layer("BOARD_OUTLINE_M8".into())
+    );
+    assert!(
+        b.warnings.iter().any(|w| w.contains("BOARD_OUTLINE_M8")),
+        "{:?}",
+        b.warnings
+    );
+    // Said in `check` as well.
+    let rep = crate::check::check(&mut s);
+    let f = rep
+        .findings
+        .iter()
+        .find(|f| f.code == "odb-outline")
+        .expect("a finding");
+    assert!(
+        f.message.contains("the layer BOARD_OUTLINE_M8"),
+        "{}",
+        f.message
+    );
+
+    // The user forces the profile: the board is the circle again, and
+    // the choice is written to the file and read back.
+    let reg = Registry::new();
+    reg.execute(
+        &mut s,
+        "document.set_odb_outline",
+        serde_json::json!({ "outline": "profile" }),
+    )
+    .unwrap();
+    s.reload_board().unwrap();
+    let bb = s.board().unwrap().outline.bbox.unwrap();
+    assert!(bb.width() < 7.0 && bb.height() < 7.0, "{bb:?}");
+    assert!(s
+        .board()
+        .unwrap()
+        .origin
+        .as_ref()
+        .unwrap()
+        .outline_source
+        .is_profile());
+    assert!(!crate::check::check(&mut s)
+        .findings
+        .iter()
+        .any(|f| f.code == "odb-outline"));
+    reg.execute(&mut s, "document.save", serde_json::json!({}))
+        .unwrap();
+    let text = std::fs::read_to_string(&doc).unwrap();
+    assert!(text.contains("(outline \"profile\")"), "{text}");
+    let o = Session::open(&doc).unwrap();
+    assert_eq!(
+        o.doc().source.format,
+        BoardFormat::Odb {
+            step: Some("PCB".into()),
+            outline: Some("profile".into()),
+        }
+    );
+    assert!(o.board().unwrap().outline.bbox.unwrap().width() < 7.0);
+
+    // A layer by name, and back to kdraft's own choice.
+    reg.execute(
+        &mut s,
+        "document.set_odb_outline",
+        serde_json::json!({ "outline": "KEEP-OUT_LAYER" }),
+    )
+    .unwrap();
+    s.reload_board().unwrap();
+    let bb = s.board().unwrap().outline.bbox.unwrap();
+    assert_eq!((bb.width(), bb.height()), (56.0, 36.0));
+    reg.execute(
+        &mut s,
+        "document.set_odb_outline",
+        serde_json::json!({ "outline": null }),
+    )
+    .unwrap();
+    s.reload_board().unwrap();
+    assert_eq!(
+        s.board().unwrap().origin.as_ref().unwrap().outline_source,
+        kdraft_board::OutlineSource::Layer("BOARD_OUTLINE_M8".into())
+    );
+    // Undo takes the setting back.
+    assert!(s.undo().is_some());
+    assert_eq!(
+        s.doc().source.format,
+        BoardFormat::Odb {
+            step: Some("PCB".into()),
+            outline: Some("KEEP-OUT_LAYER".into()),
+        }
+    );
 }

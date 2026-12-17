@@ -57,9 +57,16 @@ pub enum BoardFormat {
     #[default]
     Kicad,
     /// An ODB++ job (folder or archive) and the step used as the board:
-    /// `(source (odb "job.tgz" (step "pcb")))`. `None`: the job's only or
-    /// obvious board step.
-    Odb { step: Option<String> },
+    /// `(source (odb "job.tgz" (step "pcb") (outline "board_outline_m8")))`.
+    /// `step` `None`: the job's only or obvious board step. `outline`
+    /// `None`: kdraft decides where the outline comes from (the step
+    /// profile unless the job says it cannot be the board); a layer name
+    /// takes the outline from that layer, `profile` keeps the profile
+    /// whatever it holds.
+    Odb {
+        step: Option<String>,
+        outline: Option<String>,
+    },
 }
 
 impl BoardFormat {

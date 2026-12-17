@@ -976,6 +976,12 @@ fn apply_bom(footprints: &mut [Footprint], bom: &crate::bom::Bom) {
 
 /// Builds the board model of `step`.
 pub fn board(job: &Job, step: &str) -> R<Board> {
+    board_with(job, step, None)
+}
+
+/// [`board`] with the outline layer the user chose (see
+/// [`crate::outline::choose`]).
+pub fn board_with(job: &Job, step: &str, outline: Option<&str>) -> R<Board> {
     let mut warnings = Vec::new();
     let names = layer_names(job);
     let layers: Vec<Layer> = names
@@ -988,7 +994,28 @@ pub fn board(job: &Job, step: &str) -> R<Board> {
             user_name: Some(o.clone()),
         })
         .collect();
-    let profile = job.profile(step)?;
+    let eda = job.eda(step)?;
+    warnings.extend(eda.warnings.iter().cloned());
+    let mut footprints = Vec::new();
+    let mut top = 0;
+    // Where the components are, in the job's own coordinates: the
+    // evidence the profile is judged by.
+    let mut parts: Vec<Point> = Vec::new();
+    for bottom in [false, true] {
+        if bottom {
+            top = footprints.len();
+        }
+        let (comps, w) = job.components(step, bottom)?;
+        warnings.extend(w);
+        for c in &comps {
+            parts.push(c.at);
+            footprints.push(footprint(c, eda.packages.get(c.pkg), &eda, bottom));
+        }
+    }
+    // The profile, unless the job says it cannot be this board.
+    let choice = crate::outline::choose(job, step, job.profile(step)?, &parts, outline);
+    let profile = choice.contours;
+    warnings.extend(choice.notes.iter().cloned());
     let mut edges = Vec::new();
     for c in &profile {
         for e in contour_edges(c, &to_board) {
@@ -997,20 +1024,6 @@ pub fn board(job: &Job, step: &str) -> R<Board> {
                 source: EdgeSource::Board,
                 uuid: None,
             });
-        }
-    }
-    let eda = job.eda(step)?;
-    warnings.extend(eda.warnings.iter().cloned());
-    let mut footprints = Vec::new();
-    let mut top = 0;
-    for bottom in [false, true] {
-        if bottom {
-            top = footprints.len();
-        }
-        let (comps, w) = job.components(step, bottom)?;
-        warnings.extend(w);
-        for c in &comps {
-            footprints.push(footprint(c, eda.packages.get(c.pkg), &eda, bottom));
         }
     }
     if let Some((name, bom)) = job.bom(step)? {
@@ -1092,6 +1105,7 @@ pub fn board(job: &Job, step: &str) -> R<Board> {
                 .iter()
                 .map(|(k, o, _)| (k.clone(), o.clone()))
                 .collect(),
+            outline_source: choice.source.clone(),
         }),
         outline: Outline::build(edges, DEFAULT_CHAIN_TOLERANCE),
         hash: BoardHash(job.hash),

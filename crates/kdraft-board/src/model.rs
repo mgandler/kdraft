@@ -116,6 +116,41 @@ pub struct Origin {
     pub source: Option<String>,
     /// kdraft layer name to source layer name.
     pub layer_map: Vec<(String, String)>,
+    /// Where the outline came from (ODB++ jobs).
+    pub outline_source: OutlineSource,
+}
+
+/// Where a board's outline was taken from. ODB++ keeps it in the step's
+/// `profile`; when that file does not describe the board, kdraft looks
+/// for it on a layer (see `kdraft-odb`, `outline.rs`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum OutlineSource {
+    /// The step's own `profile` (ODB++) or the board file's edge layer.
+    #[default]
+    Profile,
+    /// A layer of the job, by its name there.
+    Layer(String),
+}
+
+impl OutlineSource {
+    /// One phrase for a report: "the step profile", "the layer X".
+    pub fn as_text(&self) -> String {
+        match self {
+            OutlineSource::Profile => "the step profile".to_string(),
+            OutlineSource::Layer(n) => format!("the layer {n}"),
+        }
+    }
+
+    /// The profile, as ODB++ meant it.
+    pub fn is_profile(&self) -> bool {
+        matches!(self, OutlineSource::Profile)
+    }
+}
+
+impl serde::Serialize for OutlineSource {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.as_text())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

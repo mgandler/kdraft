@@ -323,8 +323,10 @@ pub struct LayerRow {
 #[derive(Debug, Clone, Serialize)]
 pub struct BoardSummary {
     pub step: String,
-    /// Profile bounding box, mm.
+    /// Bounding box of the outline, mm.
     pub size: Option<(f64, f64)>,
+    /// Where that outline came from.
+    pub outline: kdraft_board::OutlineSource,
     pub copper_layers: usize,
     pub components_top: usize,
     pub components_bottom: usize,
@@ -398,7 +400,6 @@ impl Job {
                 warnings.push(e.to_string());
                 Vec::new()
             });
-            let bb = crate::geom::bbox(&profile);
             let (top, w1) = self.components(s, false).unwrap_or_else(|e| {
                 warnings.push(e.to_string());
                 (Vec::new(), Vec::new())
@@ -408,6 +409,13 @@ impl Job {
                 (Vec::new(), Vec::new())
             });
             warnings.extend(w1.into_iter().chain(w2).take(5));
+            // The profile is only the board's shape when the job's own
+            // content agrees (see `outline.rs`).
+            let parts: Vec<kdraft_board::geom::Point> =
+                top.iter().chain(&bot).map(|c| c.at).collect();
+            let choice = crate::outline::choose(self, s, profile, &parts, None);
+            warnings.extend(choice.notes.iter().cloned());
+            let bb = crate::geom::bbox(&choice.contours);
             let eda = self.eda(s).unwrap_or_else(|e| {
                 warnings.push(e.to_string());
                 EdaData::default()
@@ -416,6 +424,7 @@ impl Job {
             board = Some(BoardSummary {
                 step: s.clone(),
                 size: bb.map(|b| (b.width(), b.height())),
+                outline: choice.source,
                 copper_layers: self.matrix.copper().len(),
                 components_top: top.len(),
                 components_bottom: bot.len(),
@@ -509,7 +518,12 @@ impl Summary {
         }
         if let Some(b) = &self.board {
             if let Some((w, h)) = b.size {
-                let _ = writeln!(s, "size:        {w:.2} x {h:.2} mm (profile of {})", b.step);
+                let _ = writeln!(
+                    s,
+                    "size:        {w:.2} x {h:.2} mm (step {}, from {})",
+                    b.step,
+                    b.outline.as_text()
+                );
             }
             let _ = writeln!(
                 s,

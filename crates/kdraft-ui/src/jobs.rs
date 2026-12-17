@@ -408,7 +408,10 @@ pub fn run_io(j: IoJob) -> IoOut {
         } => {
             let doc = doc_path_for(&board);
             let format = match kdraft_source::detect_format(&board) {
-                kdraft_doc::BoardFormat::Odb { .. } => kdraft_doc::BoardFormat::Odb { step },
+                kdraft_doc::BoardFormat::Odb { .. } => kdraft_doc::BoardFormat::Odb {
+                    step,
+                    outline: None,
+                },
                 f => f,
             };
             let kicad = kicad.filter(|_| kdraft_source::Capabilities::of(&format).schematic_bom);

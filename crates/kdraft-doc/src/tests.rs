@@ -724,7 +724,8 @@ fn odb_source_round_trips_and_kicad_sources_stay_as_they_were() {
     assert_eq!(
         d.source.format,
         BoardFormat::Odb {
-            step: Some("pcb".into())
+            step: Some("pcb".into()),
+            outline: None
         }
     );
     let out = d.to_text().unwrap();
@@ -737,7 +738,13 @@ fn odb_source_round_trips_and_kicad_sources_stay_as_they_were() {
     assert_eq!(Document::parse(&out).unwrap(), d);
     // Without a step.
     let d = Document::parse("(kdraft (version 1) (source (odb \"job\")))").unwrap();
-    assert_eq!(d.source.format, BoardFormat::Odb { step: None });
+    assert_eq!(
+        d.source.format,
+        BoardFormat::Odb {
+            step: None,
+            outline: None
+        }
+    );
     assert_eq!(Document::parse(&d.to_text().unwrap()).unwrap(), d);
     // KiCad documents read and write as before.
     let k = Document::parse("(kdraft (version 1) (source (board \"b.kicad_pcb\")))").unwrap();

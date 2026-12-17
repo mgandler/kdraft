@@ -118,6 +118,20 @@ pub(crate) fn register(r: &mut Registry) {
             vec![opt("sheet", T::String, "sheet path, `default`, `embedded` or `kicad-embed://<name>`; omit or null to clear")]),
         document_set_sheet,
     );
+    r.add(
+        spec(
+            "document.set_odb_outline",
+            "ODB++ outline source",
+            Edit,
+            "Where the outline of an ODB++ board comes from: a layer name takes it from that layer, `profile` keeps the step profile whatever it holds, null (or omitted) lets kdraft decide (the profile unless the job's own components say it cannot be this board). The board is read again after the change.",
+            vec![opt(
+                "outline",
+                T::String,
+                "layer name, `profile`, or null for kdraft's choice",
+            )],
+        ),
+        document_set_odb_outline,
+    );
 
     // Pages.
     r.add(
@@ -1086,6 +1100,31 @@ fn document_save(s: &mut Session, a: SaveArgs) -> R<Outcome> {
 #[serde(deny_unknown_fields)]
 struct GridArgs {
     grid: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OdbOutlineArgs {
+    outline: Option<String>,
+}
+
+fn document_set_odb_outline(s: &mut Session, a: OdbOutlineArgs) -> R<Outcome> {
+    let outline = a
+        .outline
+        .map(|x| x.trim().to_string())
+        .filter(|x| !x.is_empty());
+    let kdraft_doc::BoardFormat::Odb { step, .. } = &s.doc().source.format else {
+        return Err(EngineError::invalid(
+            "the document's board is not an ODB++ job",
+        ));
+    };
+    let format = kdraft_doc::BoardFormat::Odb {
+        step: step.clone(),
+        outline,
+    };
+    s.doc_mut().source.format = format.clone();
+    s.set_board_format(format);
+    Ok(Outcome::default())
 }
 
 fn document_set_snap_grid(s: &mut Session, a: GridArgs) -> R<Outcome> {

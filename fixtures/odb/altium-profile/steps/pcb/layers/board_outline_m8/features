@@ -1,0 +1,13 @@
+UNITS=MM
+#
+#Feature symbol names
+#
+$0 r0.1
+
+#
+#Layer features
+#
+L 0 0 0 40 0 P 0
+L 0 0 60 0 0 P 0
+L 0 40 60 40 0 P 0
+L 60 0 60 40 0 P 0

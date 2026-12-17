@@ -99,7 +99,8 @@ fn a_job_opens_draws_snaps_and_reloads() {
     assert_eq!(
         app.s.doc().source.format,
         BoardFormat::Odb {
-            step: Some("PCB".into())
+            step: Some("PCB".into()),
+            outline: None,
         }
     );
     // The default set: fabrication, assembly, drill and stack-up pages.
@@ -255,7 +256,8 @@ fn step_dialog_for_an_ambiguous_job() {
     assert_eq!(
         h.state().s.doc().source.format,
         BoardFormat::Odb {
-            step: Some("PCB2".into())
+            step: Some("PCB2".into()),
+            outline: None,
         }
     );
     // Saved and reopened, the step stays.
@@ -271,7 +273,49 @@ fn step_dialog_for_an_ambiguous_job() {
     assert_eq!(
         s.doc().source.format,
         BoardFormat::Odb {
-            step: Some("PCB2".into())
+            step: Some("PCB2".into()),
+            outline: None,
+        }
+    );
+}
+
+#[test]
+fn the_outline_row_says_where_the_outline_came_from_and_chooses_another() {
+    let dir = tempfile::tempdir().unwrap();
+    let j = dir.path().join("job");
+    copy_dir(
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/odb/altium-profile"),
+        &j,
+    );
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().open_at_start(j.clone());
+    wait(&mut h, "document", |a| a.s.doc_path().is_some());
+    h.run_steps(3);
+    let size = |a: &App| {
+        let b = a.s.board().unwrap().outline.bbox.unwrap();
+        (b.width(), b.height())
+    };
+    assert_eq!(size(h.state()), (60.0, 40.0));
+    // The Document section says it, in the warning colour.
+    h.get_by_label("Outline");
+    h.get_by_label(
+        "The step profile does not hold this board, so the outline was taken from a layer (the layer BOARD_OUTLINE_M8)",
+    );
+    // And the row chooses another: the step profile, whatever it holds.
+    h.state_mut().cmd(
+        "document.set_odb_outline",
+        serde_json::json!({ "outline": "profile" }),
+    );
+    h.state_mut().run(kdraft_ui::app::UiAction::ReloadBoard);
+    wait(&mut h, "the profile", |a| size(a).0 < 7.0);
+    h.run_steps(3);
+    h.get_by_label("Taken from the step profile");
+    assert_eq!(
+        h.state().s.doc().source.format,
+        BoardFormat::Odb {
+            step: Some("PCB".into()),
+            outline: Some("profile".into()),
         }
     );
 }

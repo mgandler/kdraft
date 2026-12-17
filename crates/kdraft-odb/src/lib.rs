@@ -14,6 +14,7 @@ pub mod geom;
 pub mod job;
 pub mod lzw;
 pub mod matrix;
+pub mod outline;
 pub mod shapes;
 pub mod step;
 pub mod symbols;
@@ -29,9 +30,20 @@ pub fn load_board(
     path: &std::path::Path,
     step: Option<&str>,
 ) -> Result<(kdraft_board::Board, String), OdbError> {
+    load_board_with(path, step, None)
+}
+
+/// [`load_board`] with the outline layer the user chose: a layer name, or
+/// [`outline::FORCE_PROFILE`] for the step profile whatever it holds.
+/// `None` lets kdraft choose (see `outline.rs`).
+pub fn load_board_with(
+    path: &std::path::Path,
+    step: Option<&str>,
+    outline: Option<&str>,
+) -> Result<(kdraft_board::Board, String), OdbError> {
     let job = Job::open(path)?;
     let step = job.board_step(step)?;
-    Ok((board::board(&job, &step)?, step))
+    Ok((board::board_with(&job, &step, outline)?, step))
 }
 
 #[cfg(test)]

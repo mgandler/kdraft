@@ -379,10 +379,13 @@ pub(crate) fn to_value(doc: &Document) -> R<Value> {
     let mut src = vec![match &s.format {
         _ if models_only => Value::sym("_"),
         BoardFormat::Kicad => str_node("board", &s.board),
-        BoardFormat::Odb { step } => {
+        BoardFormat::Odb { step, outline } => {
             let mut v = vec![Value::str(&s.board)];
             if let Some(st) = step {
                 v.push(str_node("step", st));
+            }
+            if let Some(o) = outline {
+                v.push(str_node("outline", o));
             }
             node("odb", v)
         }
@@ -1104,6 +1107,10 @@ pub(crate) fn parse(text: &str) -> R<Document> {
                                 s.format = BoardFormat::Odb {
                                     step: match f.find("step") {
                                         Some(st) => Some(s1(st)?),
+                                        None => None,
+                                    },
+                                    outline: match f.find("outline") {
+                                        Some(o) => Some(s1(o)?),
                                         None => None,
                                     },
                                 };

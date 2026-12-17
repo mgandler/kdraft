@@ -1,0 +1,8 @@
+UNITS=MM
+PRODUCT_MODEL_NAME=altium-profile
+ODB_VERSION_MAJOR=8
+ODB_VERSION_MINOR=1
+ODB_SOURCE=kdraft test fixture (hand-written): a job whose step profile is not the board
+CREATION_DATE=20261217.120000
+SAVE_DATE=20261217.120000
+SAVE_APP=hand-written

@@ -1295,6 +1295,54 @@ still untested because kdraft never writes embedded files.
   now reads ", plots failed (native preview)" and names the reason on
   hover. The reason for that board is not known yet.
 
+## ODB++: a step profile that is not the board (2026-12-17)
+
+Reported by a user with a job written by Altium Designer 26.10.1.5: the
+drawing set was useless because the step profile held a 10 mm circle
+while the board is 213 x 137 mm, its outline on a mechanical layer
+(CONTEXT=MISC TYPE=DOCUMENT). kdraft now judges the profile by the job's
+own components before using it, and looks for the outline on a layer
+when the profile cannot be this board. Rule, thresholds and what a
+genuinely small board sees: `docs/ODB.md`, "When the profile is not the
+board".
+
+- The rule: at least 8 components to judge at all; a component is on the
+  board when its origin is inside the profile or within 1 mm of its box;
+  more than half off the board means the profile is not the board. A
+  replacement layer must chain into a closed loop (ends within 0.02 mm)
+  holding at least 90 % of the components; rout layers first, then
+  document layers whose name reads like an outline (Altium's `_m<N>`
+  suffix stripped, `keep`/`keepout` never). Nothing is invented: with no
+  layer qualifying the profile stands and the warning says so.
+- Said in the board's warnings, in `kdraft inspect` (the size line names
+  the source, `board.outline` in JSON), in `kdraft check` (`odb-outline`)
+  and in the editor's Document section (an Outline row with the source
+  under it, in the warning colour when the profile was passed over).
+- The user decides: `document.set_odb_outline` (a layer name, `profile`,
+  or null for kdraft's choice), stored as `(odb "job" (step "PCB")
+  (outline "..."))`, reachable from the Outline row and `kdraft cmd run`.
+- Verified on the user's job (read here, nothing of it in the repo): the
+  size went from 10.00 x 10.00 mm to 213.00 x 137.00 mm, 4 copper
+  layers, 502 components, 277 nets, 696 holes, 24 matrix rows, 57
+  packages; `doc new` writes 7 pages in 0.5 s and `export --format png`
+  takes 2.0 s; fabrication, assembly, drill drawing with its table, layer
+  stack and BOM pages all come out right by eye.
+- Fixture: `fixtures/odb/altium-profile`, kdraft's own job of the same
+  shape (6 mm circle as the profile of a 60 x 40 mm board, the outline on
+  BOARD_OUTLINE_M8, a keep-out loop that must not be taken for it).
+- Tests: the name rule, the choice on the fixture (rout layer tried
+  first and rejected for being open, keep-out not a candidate), forcing
+  the profile and a layer by name, a small board with parts off it
+  keeping its profile, too few components judging nothing, a component
+  overhanging the edge still counting as on the board; engine round trip
+  of the setting with reload, `check` finding and undo; kittest for the
+  Outline row and choosing another source.
+- Still wrong with Altium jobs, reported but not fixed here: the BOM's
+  VALUE column stays empty because Altium writes no `PRP VALUE`,
+  `Comment` or BOM DATA records (it writes its own property names such
+  as Part_Number, Manufacturer, Case); a drill table can show the same
+  tool name twice when two drill layers both number their tools from T1.
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and
