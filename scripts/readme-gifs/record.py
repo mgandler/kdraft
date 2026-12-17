@@ -130,6 +130,12 @@ class Rec:
         self.settle()
         self.shot(0.15)
 
+    def scroll(self, dy, sec=0.6, steps=6):
+        """Wheel at the pointer; the panel under it scrolls."""
+        for _ in range(steps):
+            self.raw(scroll=[0, dy / steps])
+            self.shot(sec / steps)
+
     def key(self, name, mods=""):
         step = {"key": name}
         if mods:
@@ -214,6 +220,19 @@ def scene_annotate():
     r = Rec("annotate", START)
     _open(r, 1)
     _zoom_to_view(r)
+    # The view's name: moved where it suits, switched off, put back.
+    r.say("A view's name sits under it; drag it where it suits")
+    r.drag(590, 513, 452, 545, sec=1.0, approach=0.6)
+    r.hold(1.0)
+    r.say("...or switch it off")
+    r.click(1004, 325, sec=0.8)
+    r.settle()
+    r.hold(1.4)
+    r.click(1004, 325, sec=0.4)
+    r.click(1101, 327, sec=0.4)
+    r.settle()
+    r.key("Escape")
+    r.park(700, 610)
     r.say("Callouts (B): pick a part, place the balloon. The numbers count up.")
     r.hold(1.2)
     r.key("B")
@@ -681,8 +700,144 @@ def scene_layer_views():
     return r
 
 
+
+# The BOM scenes use kdraft's own small fixture board, not the demo
+# board: its BOM is eight lines, which can be read in a 1200 px frame,
+# and two of its parts have no value of their own, which is the case the
+# field mapping exists for. Recorded without kicad-cli, so the BOM comes
+# from the PCB (with kicad-cli the schematic BOM would be shown, and the
+# grouping would be the export's).
+BOM_BOARD = "../demo/kicad9-bom.kicad_pcb"
+# The inspector, in a 1200 x 760 editor with a BOM table selected.
+INS_VALUE_FROM = (1061, 377)
+INS_GROUP_MORE = (970, 556)
+INS_COLUMNS_MORE = (970, 858)  # after the grouping list grew
+
+
+def _bom_page(r):
+    """Opens the BOM page and zooms to the table."""
+    _open(r, 4)
+    r.raw(click=[430, 255])
+    r.ui("fit_selection")
+    r.settle()
+    r.wait(600)
+    r.settle()
+    r.park(640, 650)
+
+
+def scene_bom_fields():
+    r = Rec("bom-fields", BOM_BOARD)
+    _bom_page(r)
+    r.say("A board without a schematic: the BOM comes from the footprints")
+    r.hold(2.0)
+    r.say("U1 and U2 have no value of their own, so the VALUE column has gaps")
+    r.hold(2.4)
+    r.say("Every part field the board carries can fill a built-in column")
+    r.click(*INS_VALUE_FROM, sec=0.8)
+    r.hold(1.0)
+    r.click(INS_VALUE_FROM[0] - 10, INS_VALUE_FROM[1] + 75, sec=0.6)
+    r.settle()
+    r.hold(2.6)
+    r.say("The lines regroup with it: parts that differ in the field are lines of their own")
+    r.hold(2.0)
+    r.say("A field can be a column of its own")
+    r.park(1050, 600)
+    r.scroll(-300)
+    r.settle()
+    r.hold(0.8)
+    r.click(968, 518, sec=0.7)
+    r.settle()
+    r.hold(0.8)
+    r.click(927, 631, sec=0.7)
+    r.settle()
+    r.hold(1.0)
+    r.say("...under a heading of your own")
+    r.click(1089, 499, sec=0.7)
+    r.type("PART NO")
+    r.key("Enter")
+    r.settle()
+    r.hold(0.6)
+    r.raw(click=[500, 400])
+    r.ui("fit_selection")
+    r.settle()
+    r.wait(500)
+    r.settle()
+    r.park(640, 650)
+    r.hold(2.6)
+    return r
+
+
+def _inspector_bottom(r):
+    """Scrolls the inspector to its end, where the filter chips are."""
+    r.park(1050, 600)
+    r.scroll(-720, sec=0.7, steps=6)
+    r.settle()
+
+
+def _inspector_top(r):
+    r.park(1050, 600)
+    r.scroll(720, sec=0.7, steps=6)
+    r.settle()
+
+
+# Inspector scrolled to its end: the chips, and one row higher once the
+# table has a filter (the line that says how many lines it shows).
+CHIP_SMD, CHIP_THT = (1073, 216), (1137, 197)
+SAVE_AS = (1071, 348)
+
+
+def scene_bom_tables():
+    r = Rec("bom-tables", BOM_BOARD)
+    _open(r, 4)
+    r.raw(click=[430, 255])
+    r.ui("fit_selection")
+    r.settle()
+    r.wait(600)
+    r.settle()
+    r.park(640, 650)
+    r.say("One BOM table can show part of the BOM: the SMD parts")
+    _inspector_bottom(r)
+    r.click(*CHIP_SMD, sec=0.6)
+    r.settle()
+    r.hold(1.2)
+    r.say("The lines are grouped by mount type now, so no group is counted twice")
+    r.hold(2.4)
+    r.say("Columns, headings, mapping, grouping and filter are one template")
+    _inspector_top(r)
+    r.click(*SAVE_AS, sec=0.6)
+    r.type("SMD")
+    r.key("Enter")
+    r.settle()
+    r.hold(1.4)
+    r.say("A second table takes it, and shows the through-hole parts instead")
+    r.ui("fit_page")
+    r.cmd("item.add_table", kind="bom", at=[17, 80])
+    r.settle()
+    r.cmd("bom.apply_template", name="SMD")
+    r.settle()
+    r.hold(1.0)
+    _inspector_bottom(r)
+    r.click(*CHIP_THT, sec=0.6)
+    r.settle()
+    r.hold(1.6)
+    r.say("One BOM, two views of it: a part keeps its item number in both")
+    r.key("A", mods="ctrl")
+    r.ui("fit_selection")
+    r.settle()
+    r.wait(500)
+    r.key("Escape")
+    r.settle()
+    r.park(600, 650)
+    r.hold(3.4)
+    return r
+
+
+SCENES_EXTRA = True
+
 SCENES = {
     "drawing-set": scene_set,
+    "bom-fields": scene_bom_fields,
+    "bom-tables": scene_bom_tables,
     "annotate": scene_annotate,
     "arrange": scene_arrange,
     "colours": scene_colours,
@@ -723,6 +878,8 @@ def prepare(work):
     demo = work.parent / "demo"
     demo.mkdir(parents=True, exist_ok=True)
     shutil.copy(ROOT / "fixtures" / "step" / MODEL, demo / MODEL)
+    # kdraft's own board for the BOM scenes.
+    shutil.copy(ROOT / "fixtures" / "kicad9-bom.kicad_pcb", demo / "kicad9-bom.kicad_pcb")
     if (demo / f"{BOARD}.kicad_pcb").exists():
         return
     for ext in ("kicad_pcb", "kicad_pro"):

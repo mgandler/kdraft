@@ -29,11 +29,14 @@ const QUICK: [(&str, &str); 6] = [
 impl App {
     /// Everything about a BOM table, under the Table section.
     pub(crate) fn bom_sections(&mut self, ui: &mut egui::Ui, t: &Table) {
+        // From where the text comes, how the lines are grouped, which
+        // columns, which lines: document-wide settings first, then the
+        // two that belong to this table.
         self.bom_template_row(ui);
-        self.bom_columns_rows(ui, t);
-        self.bom_filter_rows(ui, t);
         self.bom_mapping_rows(ui);
         self.bom_group_rows(ui);
+        self.bom_columns_rows(ui, t);
+        self.bom_filter_rows(ui, t);
         self.bom_notes(ui);
     }
 
@@ -200,23 +203,42 @@ impl App {
                 }
             });
         }
-        for key in all.iter().filter(|k| !shown.iter().any(|c| &c.key == *k)) {
-            ui.horizontal(|ui| {
-                let mut on = false;
-                if ui.checkbox(&mut on, "").changed() && on {
-                    let mut v: Vec<String> = shown.iter().map(|c| c.as_text()).collect();
-                    v.push(key.clone());
-                    next = Some(v);
-                }
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(key.as_str())
-                            .font(text::body())
-                            .color(self.tokens().text_secondary),
-                    )
-                    .selectable(false),
-                );
-            });
+        // The columns that could be added are behind a toggle: a board
+        // can carry dozens of fields.
+        let rest: Vec<String> = all
+            .iter()
+            .filter(|k| !shown.iter().any(|c| &c.key == *k))
+            .cloned()
+            .collect();
+        if self.bom_cols_expanded {
+            for key in &rest {
+                ui.horizontal(|ui| {
+                    let mut on = false;
+                    if ui.checkbox(&mut on, "").changed() && on {
+                        let mut v: Vec<String> = shown.iter().map(|c| c.as_text()).collect();
+                        v.push(key.clone());
+                        next = Some(v);
+                    }
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(key.as_str())
+                                .font(text::body())
+                                .color(self.tokens().text_secondary),
+                        )
+                        .selectable(false),
+                    );
+                });
+            }
+        }
+        if !rest.is_empty() {
+            let label = if self.bom_cols_expanded {
+                S::BOM_COLUMNS_FEWER.to_string()
+            } else {
+                format!("{} ({})", S::BOM_COLUMNS_MORE, rest.len())
+            };
+            if w::disclosure(ui, &label, self.bom_cols_expanded) {
+                self.bom_cols_expanded = !self.bom_cols_expanded;
+            }
         }
         if let Some(v) = next {
             self.cmd("table.set_columns", json!({ "columns": v }));
@@ -412,23 +434,36 @@ impl App {
                 self.small(ui, &format!("{} {id}", S::BOM_GROUP_FILTER_NOTE), true);
             }
         }
-        for key in all.iter().filter(|k| !keys.contains(k)) {
-            ui.horizontal(|ui| {
-                let mut on = false;
-                if ui.checkbox(&mut on, "").changed() && on {
-                    let mut v = own.clone();
-                    v.push(key.clone());
-                    next = Some(v);
-                }
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(key.as_str())
-                            .font(text::body())
-                            .color(self.tokens().text_secondary),
-                    )
-                    .selectable(false),
-                );
-            });
+        let rest: Vec<String> = all.iter().filter(|k| !keys.contains(k)).cloned().collect();
+        if self.bom_group_expanded {
+            for key in &rest {
+                ui.horizontal(|ui| {
+                    let mut on = false;
+                    if ui.checkbox(&mut on, "").changed() && on {
+                        let mut v = own.clone();
+                        v.push(key.clone());
+                        next = Some(v);
+                    }
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(key.as_str())
+                                .font(text::body())
+                                .color(self.tokens().text_secondary),
+                        )
+                        .selectable(false),
+                    );
+                });
+            }
+        }
+        if !rest.is_empty() {
+            let label = if self.bom_group_expanded {
+                S::BOM_COLUMNS_FEWER.to_string()
+            } else {
+                format!("{} ({})", S::BOM_GROUP_MORE, rest.len())
+            };
+            if w::disclosure(ui, &label, self.bom_group_expanded) {
+                self.bom_group_expanded = !self.bom_group_expanded;
+            }
         }
         if own.is_empty() {
             self.small(ui, S::BOM_GROUP_NONE, false);

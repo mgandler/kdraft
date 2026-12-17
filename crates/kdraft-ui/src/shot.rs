@@ -396,6 +396,20 @@ impl Shooter {
         self.frame(app, vec![Event::PointerMoved(p)]);
     }
 
+    /// Wheel at the pointer (a panel under it scrolls).
+    pub fn scroll(&mut self, app: &mut App, delta: egui::Vec2) {
+        self.frame(
+            app,
+            vec![Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: self.modifiers,
+            }],
+        );
+    }
+
     fn button(&mut self, app: &mut App, p: Pos2, pressed: bool, button: egui::PointerButton) {
         self.frame(
             app,
@@ -477,6 +491,8 @@ pub enum Step {
     /// A UI action by name (see [`App::run_named`]).
     Ui(String),
     Wait(u64),
+    /// Mouse wheel at the pointer, in points (positive y scrolls up).
+    Scroll(egui::Vec2),
     Settle,
     Shot(PathBuf),
 }
@@ -548,6 +564,9 @@ pub fn parse_script(text: &str, base: &Path) -> Result<Vec<Step>, String> {
             )
         } else if let Some(u) = o.get("ui") {
             Step::Ui(u.as_str().ok_or_else(bad)?.to_string())
+        } else if let Some(d) = o.get("scroll") {
+            let v = p2(d).ok_or_else(bad)?;
+            Step::Scroll(egui::Vec2::new(v.x, v.y))
         } else if let Some(w) = o.get("wait") {
             Step::Wait(w.as_u64().ok_or_else(bad)?)
         } else if o.contains_key("settle") {
@@ -593,6 +612,7 @@ pub fn run_script(app: &mut App, sh: &mut Shooter, steps: &[Step]) -> Result<Vec
                 }
                 sh.frame(app, Vec::new());
             }
+            Step::Scroll(d) => sh.scroll(app, *d),
             Step::Wait(ms) => {
                 let t = Instant::now();
                 while t.elapsed() < Duration::from_millis(*ms) {
@@ -717,11 +737,12 @@ mod tests {
     #[test]
     fn script_parses() {
         let s = parse_script(
-            r#"[{"click":[10,20]},{"drag":[[1,2],[3,4]],"hold":true},{"key":"K","mods":"ctrl"},{"shot":"a.png"},{"settle":true}]"#,
+            r#"[{"click":[10,20]},{"drag":[[1,2],[3,4]],"hold":true},{"key":"K","mods":"ctrl"},{"shot":"a.png"},{"settle":true},{"scroll":[0,-120]}]"#,
             Path::new("/tmp"),
         )
         .unwrap();
-        assert_eq!(s.len(), 5);
+        assert_eq!(s.len(), 6);
+        assert!(matches!(s[5], Step::Scroll(d) if d.y == -120.0));
         assert!(matches!(s[1], Step::Drag(_, _, true)));
         assert!(matches!(&s[2], Step::Key(egui::Key::K, m) if m.ctrl));
         assert!(parse_script(r#"[{"nope":1}]"#, Path::new(".")).is_err());

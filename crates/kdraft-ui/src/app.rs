@@ -330,6 +330,10 @@ pub struct App {
     pub closed_sections: std::collections::HashSet<&'static str>,
     pub layer_filter: String,
     pub layers_expanded: bool,
+    /// The BOM column list shows the columns that can be added.
+    pub bom_cols_expanded: bool,
+    /// The BOM grouping list shows the keys that can be added.
+    pub bom_group_expanded: bool,
     /// Item under the pointer on the canvas.
     pub hover_item: Option<Id>,
     /// Item-tree row under the pointer (highlighted on the canvas).
@@ -585,6 +589,8 @@ impl App {
             closed_sections: Default::default(),
             layer_filter: String::new(),
             layers_expanded: false,
+            bom_cols_expanded: false,
+            bom_group_expanded: false,
             hover_item: None,
             tree_hover: None,
             measure_on: false,

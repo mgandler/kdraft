@@ -20,7 +20,19 @@ Altium Draftsman; the target is KiCad 9 and 10.
 Callouts and dimensions snap to pads, holes and outline points and stay
 attached to the board:
 
-![Three numbered callouts and a dimension are placed, then the view is moved and they follow](docs/img/annotate.gif)
+![A view's name is dragged below the view, switched off and put back; three numbered callouts and a dimension are placed; the view is moved and they follow](docs/img/annotate.gif)
+
+The bill of materials is yours to shape. Every part field a board
+carries can fill a built-in column or become a column of its own under
+a heading you choose, and the lines regroup with it:
+
+![A BOM table built from the PCB has gaps in its VALUE column; the Value from dropdown is set to MPN and the column fills, with parts that differ in it on lines of their own; the Part Number field is added as a column and its heading renamed to PART NO](docs/img/bom-fields.gif)
+
+A table can show part of the BOM, so two tables can carve the board
+between them; the setup is saved as a template and applied to the next
+table:
+
+![One BOM table is filtered to SMD parts and the grouping gains the mount type, marked as the filter's doing; the setup is saved as a template named SMD; a second table takes the template and is switched to through-hole parts; both tables are shown, item numbers 1, 4, 5, 6, 7, 8 in the first and 2, 3 in the second](docs/img/bom-tables.gif)
 
 Align, distribute, reorder pages:
 
@@ -52,7 +64,10 @@ left uncut:
 
 ![A cutting line is drawn across the front view of a STEP model and the section is placed below the top view; the plane offset is dragged and the cut moves down through the parts; two capacitors are set as not cut; the section is shaded](docs/img/section-views.gif)
 
-The board in the animations is the
+The board in the two BOM animations is kdraft's own test board
+(`fixtures/kicad9-bom.kicad_pcb`), whose eight BOM lines fit on screen
+and whose parts carry the fields the feature is about. The board in the
+other animations is the
 [RoyalBlue54L Feather](https://www.crowdsupply.com/lords-boards/royalblue54l-feather)
 by Lord's Boards, one of KiCad's demo projects (see [Credits](#credits));
 the STEP model is kdraft's own (`fixtures/step/controller-module.step`,
