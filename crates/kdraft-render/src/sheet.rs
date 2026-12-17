@@ -11,42 +11,78 @@ use crate::dl::{Color, Fill, HAlign, Item, Path, PathItem, Stroke, TextRun, VAli
 use crate::font::Fonts;
 use crate::import;
 
+/// Baselines of a sheet text are this many text heights apart, as in
+/// KiCad's stroke font (INTERLINE_PITCH_RATIO).
+const INTERLINE: f64 = 1.5;
+
+/// The lines of a sheet text. KiCad's reader turns `\n` in the file into
+/// a line break, and a text may also carry one through a variable, so a
+/// text can have several lines; a line break at the end adds no line, as
+/// in KiCad.
+fn text_lines(text: &str) -> Vec<&str> {
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    while lines.last().is_some_and(|l| l.is_empty()) {
+        lines.pop();
+    }
+    lines
+}
+
 fn texts(sheet: &ResolvedSheet, fonts: &Fonts, invisible: bool) -> Vec<Item> {
     let mut out = Vec::new();
     for t in &sheet.texts {
         if t.text.trim().is_empty() {
             continue;
         }
+        let lines = text_lines(&t.text);
         let mut size = t.size.1;
         if let Some(mh) = t.max_height {
             size = size.min(mh);
         }
         if let Some(ml) = t.max_len {
-            let w = fonts.width(&t.text, size, t.bold);
+            // The widest line decides how much the text must shrink.
+            let w = lines
+                .iter()
+                .map(|l| fonts.width(l, size, t.bold))
+                .fold(0.0, f64::max);
             if w > ml && w > 0.0 {
                 size *= ml / w;
             }
         }
-        out.push(Item::Text(TextRun {
-            text: t.text.clone(),
-            at: t.at,
-            size,
-            h_align: match t.h_justify {
-                HJustify::Left => HAlign::Left,
-                HJustify::Center => HAlign::Center,
-                HJustify::Right => HAlign::Right,
-            },
-            v_align: match t.v_justify {
-                VJustify::Top => VAlign::Top,
-                VJustify::Center => VAlign::Center,
-                VJustify::Bottom => VAlign::Baseline,
-            },
-            rotation: t.rotation,
-            bold: t.bold,
-            italic: t.italic,
-            color: Color::BLACK,
-            invisible,
-        }));
+        // The block as a whole sits where a single line would: the first
+        // line moves up by what the others take.
+        let step = size * INTERLINE;
+        let top = match t.v_justify {
+            VJustify::Top => 0.0,
+            VJustify::Center => -(lines.len() as f64 - 1.0) * step / 2.0,
+            VJustify::Bottom => -(lines.len() as f64 - 1.0) * step,
+        };
+        let rot = Affine::rotate_deg(-t.rotation);
+        for (i, line) in lines.iter().enumerate() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let d = rot.apply(Point::new(0.0, top + i as f64 * step));
+            out.push(Item::Text(TextRun {
+                text: (*line).to_string(),
+                at: Point::new(t.at.x + d.x, t.at.y + d.y),
+                size,
+                h_align: match t.h_justify {
+                    HJustify::Left => HAlign::Left,
+                    HJustify::Center => HAlign::Center,
+                    HJustify::Right => HAlign::Right,
+                },
+                v_align: match t.v_justify {
+                    VJustify::Top => VAlign::Top,
+                    VJustify::Center => VAlign::Center,
+                    VJustify::Bottom => VAlign::Baseline,
+                },
+                rotation: t.rotation,
+                bold: t.bold,
+                italic: t.italic,
+                color: Color::BLACK,
+                invisible,
+            }));
+        }
     }
     out
 }
@@ -167,6 +203,49 @@ mod tests {
         // Empty comment lines are skipped.
         assert!(t.iter().all(|t| !t.text.is_empty()));
         assert_eq!(items.len() - t.len(), r.rects.len() + r.lines.len());
+    }
+
+    /// `\n` in a sheet text is a line break, as KiCad reads it: the lines
+    /// are drawn one under the other, not as one run with a box where the
+    /// break was. A break at the end adds no line.
+    #[test]
+    fn a_sheet_text_with_line_breaks_is_drawn_line_by_line() {
+        let f = Fonts::load().unwrap();
+        let wks = kdraft_sheet::WksFile::parse(
+            r#"(kicad_wks (version 20220228)
+                 (tbtext "one\ntwo\nthree" (name "") (pos 20 10) (font (size 2 2)))
+                 (tbtext "three" (name "") (pos 60 10) (font (size 2 2)))
+                 (tbtext "trailing\n" (name "") (pos 100 10) (font (size 2 2))))"#,
+        )
+        .unwrap();
+        let r = wks.resolve(
+            &PageSpec {
+                width: 420.0,
+                height: 297.0,
+                page_number: 1,
+            },
+            &TextVars::default(),
+        );
+        let items = render_native(&r, &f);
+        let t = crate::dl::texts(&items);
+        let at =
+            |s: &str| -> Vec<Point> { t.iter().filter(|t| t.text == s).map(|t| t.at).collect() };
+        let (one, two) = (at("one"), at("two"));
+        let three = at("three");
+        assert_eq!((one.len(), two.len(), three.len()), (1, 1, 2));
+        // One under the other, 1.5 text heights apart, in order.
+        assert!((one[0].x - two[0].x).abs() < 1e-9 && (two[0].x - three[0].x).abs() < 1e-9);
+        assert!((two[0].y - one[0].y - 3.0).abs() < 1e-9);
+        assert!((three[0].y - two[0].y - 3.0).abs() < 1e-9);
+        // The block sits where one line would: these are justified to
+        // their middle, so the middle line keeps the single line's place.
+        assert!((two[0].y - three[1].y).abs() < 1e-9, "{two:?} {three:?}");
+        // Nothing carries the break itself, and a break at the end adds
+        // no line and moves nothing.
+        assert!(t.iter().all(|t| !t.text.contains('\n')), "{t:?}");
+        let trailing = at("trailing");
+        assert_eq!(trailing.len(), 1);
+        assert!((trailing[0].y - three[1].y).abs() < 1e-9, "{trailing:?}");
     }
 
     /// An SVG drawing the same sheet at another scale and offset is placed

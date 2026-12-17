@@ -162,7 +162,8 @@ which does not belong in the document model.
 
 - `.kicad_wks` reader (also legacy `page_layout` root): `setup` (text size,
   line widths, margins), `line`, `rect`, `tbtext` (corner anchors, font
-  size/bold/italic, justify, rotate, maxlen, maxheight, incrlabel),
+  size/bold/italic, justify, rotate, maxlen, maxheight, incrlabel,
+  line breaks),
   `polygon`, `bitmap` (extent from the PNG header and ppi; content
   ignored), `repeat`/`incrx`/`incry`, `option page1only`/`notonpage1`,
   `name`, `comment`. Item-level problems become warnings.
@@ -1248,6 +1249,32 @@ tests, CLI exports and the headless editor.
   bounds unchanged when hidden or moved, the command with undo and its
   errors, the check finding, and a kittest (drag the name, the view stays,
   one undo step, Reset position, Show).
+
+## Line breaks in sheet texts (2026-12-17)
+
+- Reported by the user from their own board: a title-block text written
+  in KiCad as `"TESTSSS...\n"` came out with a box at the end. The
+  s-expression reader turns `\n` into a line break, as KiCad does, but
+  the sheet drew the text as one run, so the break reached the font and
+  was drawn as a missing glyph.
+- A sheet text is now drawn line by line, baselines 1.5 text heights
+  apart (KiCad's `INTERLINE_PITCH_RATIO`), the block placed where a
+  single line would sit by the item's vertical justification, the widest
+  line deciding how much `maxlen` shrinks it. A break at the end adds no
+  line, as in KiCad. Test:
+  `a_sheet_text_with_line_breaks_is_drawn_line_by_line`.
+- Checked on the user's own board (not in the repo): the text draws as
+  one line with nothing after it.
+
+## Boards written by KiCad, read here (2026-12-17)
+
+The user's own board (KiCad 9, `version 20241229`, 15 MB, 9 embedded 3D
+models of 44 MB in all and one embedded worksheet) is the first board
+written by KiCad that kdraft has read embedded files from: `inspect`
+lists all ten with their sizes in 0.65 s, `doc new` picks the board's own
+worksheet without a project file, and the page draws on it. So the format
+notes above are confirmed from the other side for reading; writing is
+still untested because kdraft never writes embedded files.
 
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
