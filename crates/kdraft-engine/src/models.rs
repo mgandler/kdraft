@@ -563,8 +563,9 @@ impl kdraft_render::page::ModelDrawer for Drawer {
                 None => "",
             };
             let label = format!(
-                "{}  {}{how}",
-                mv.orientation.to_uppercase(),
+                "{}{}  {}{how}",
+                kdraft_doc::modelview::orientation_label(&mv.orientation),
+                crate::bounds::mirrored_label(v),
                 kdraft_render::view::scale_label(v.scale)
             );
             if let Some(at) = kdraft_render::view::label_at(

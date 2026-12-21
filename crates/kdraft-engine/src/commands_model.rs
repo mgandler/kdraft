@@ -32,11 +32,11 @@ pub(crate) fn register(r: &mut Registry) {
             "item.add_model_view",
             "Model view",
             CommandKind::Edit,
-            "Adds a view of a STEP model: orientation (front, back, left, right, top, bottom, isometric, dimetric, free), style (visible, hidden, shaded, shaded_edges).",
+            "Adds a view of a STEP model: orientation (front, back, left, right, top, bottom, isometric, dimetric, isometric_below, dimetric_below, free), style (visible, hidden, shaded, shaded_edges). `_below` looks at the model from underneath, which is not the same as mirroring a view from above (item.set_side).",
             vec![
                 opt("page", T::String, "page id (default: current page)"),
                 opt("model", T::String, "model source id (default: the first)"),
-                opt("orientation", T::String, "front, back, left, right, top, bottom, isometric, dimetric or free"),
+                opt("orientation", T::String, "front, back, left, right, top, bottom, isometric, dimetric, isometric_below, dimetric_below or free"),
                 opt("style", T::String, "visible, hidden, shaded or shaded_edges"),
                 opt("scale", T::Number, "sheet mm per model mm (default: fits the drawing area)"),
                 opt("at", T::Point, "sheet position of the view's centre"),
@@ -49,7 +49,7 @@ pub(crate) fn register(r: &mut Registry) {
             "view.set_model",
             "Model view options",
             CommandKind::Edit,
-            "Changes model views: orientation, free azimuth and elevation (degrees), style, hidden-line method (auto, mesh, exact), the assembly nodes shown (paths; empty list: all), line widths.",
+            "Changes model views: orientation (including isometric_below and dimetric_below, the same cameras from underneath), free azimuth and elevation (degrees), style, hidden-line method (auto, mesh, exact), the assembly nodes shown (paths; empty list: all), line widths. To mirror or turn a view rather than move the camera, use item.set_side and item.set_rotation.",
             vec![
                 opt("ids", T::IdList, "views (default: the selection)"),
                 opt("orientation", T::String, "orientation"),

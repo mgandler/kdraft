@@ -19,6 +19,13 @@ pub enum Orientation {
     Bottom,
     Isometric,
     Dimetric,
+    /// The isometric camera from underneath: the same azimuth, the
+    /// elevation below the horizon, so the faces that face down are the
+    /// ones seen. Not a mirrored top view -- hidden-line removal gives a
+    /// different drawing.
+    IsometricBelow,
+    /// The dimetric camera from underneath.
+    DimetricBelow,
     /// Azimuth (degrees, turning the model clockwise seen from above, 0 =
     /// front) and elevation (degrees above the horizon).
     Free {
@@ -28,7 +35,7 @@ pub enum Orientation {
 }
 
 impl Orientation {
-    pub const NAMED: [(&'static str, Orientation); 8] = [
+    pub const NAMED: [(&'static str, Orientation); 10] = [
         ("front", Orientation::Front),
         ("back", Orientation::Back),
         ("left", Orientation::Left),
@@ -37,6 +44,8 @@ impl Orientation {
         ("bottom", Orientation::Bottom),
         ("isometric", Orientation::Isometric),
         ("dimetric", Orientation::Dimetric),
+        ("isometric_below", Orientation::IsometricBelow),
+        ("dimetric_below", Orientation::DimetricBelow),
     ];
 
     pub fn name(&self) -> &'static str {
@@ -79,6 +88,12 @@ fn scale(a: V3, s: f64) -> V3 {
     [a[0] * s, a[1] * s, a[2] * s]
 }
 
+/// Elevation of the isometric camera: atan(1/sqrt 2).
+pub const ISO_ELEVATION: f64 = 35.264_389_682_754_654;
+/// ISO 5456-3 dimetric camera (axis ratio 1 : 1/2 : 1).
+pub const DIMETRIC_AZIMUTH: f64 = 20.704_811_054_635_43;
+pub const DIMETRIC_ELEVATION: f64 = 19.471_220_634_490_695;
+
 impl View {
     pub fn of(o: Orientation) -> View {
         let x = [1.0, 0.0, 0.0];
@@ -93,11 +108,13 @@ impl View {
             Orientation::Top => [x, y, z],
             Orientation::Bottom => [x, n(y), n(z)],
             // Seen from the front, right and above.
-            Orientation::Isometric => return from_az_el(45.0, 35.264_389_682_754_654),
+            Orientation::Isometric => return from_az_el(45.0, ISO_ELEVATION),
             // ISO 5456-3 dimetric (axis ratio 1 : 1/2 : 1).
-            Orientation::Dimetric => {
-                return from_az_el(20.704_811_054_635_43, 19.471_220_634_490_695)
-            }
+            Orientation::Dimetric => return from_az_el(DIMETRIC_AZIMUTH, DIMETRIC_ELEVATION),
+            // The same cameras from underneath: the same azimuth, the
+            // elevation below the horizon.
+            Orientation::IsometricBelow => return from_az_el(45.0, -ISO_ELEVATION),
+            Orientation::DimetricBelow => return from_az_el(DIMETRIC_AZIMUTH, -DIMETRIC_ELEVATION),
             Orientation::Free { azimuth, elevation } => return from_az_el(azimuth, elevation),
         };
         View { basis: b }
@@ -736,6 +753,36 @@ pub fn mesh_lines(m: &Model, nodes: &[usize], view: &View) -> Vec<Line2> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_view_from_below_is_not_a_mirrored_view_from_above() {
+        let above = View::of(Orientation::Isometric);
+        let below = View::of(Orientation::IsometricBelow);
+        // Towards the viewer: from above it points up, from below down.
+        assert!(above.basis[2][2] > 0.0, "{:?}", above.basis[2]);
+        assert!(below.basis[2][2] < 0.0, "{:?}", below.basis[2]);
+        // So what is nearer swaps: a point on top of the model is the
+        // near one from above and the far one from below.
+        let top = [0.0, 0.0, 10.0];
+        let bottom = [0.0, 0.0, -10.0];
+        assert!(above.project(top).1 > above.project(bottom).1);
+        assert!(below.project(top).1 < below.project(bottom).1);
+        // And it is not the mirror of the view from above: a mirror
+        // negates the drawing's x and keeps the depth order, while this
+        // keeps x (the model is not turned over, world up is still up
+        // on the sheet) and tilts the horizontal axes the other way.
+        let x = [10.0, 0.0, 0.0];
+        assert!((above.project(x).0[0] - below.project(x).0[0]).abs() < 1e-9);
+        assert!((above.project(x).0[1] + below.project(x).0[1]).abs() < 1e-9);
+        assert!(above.project(x).0[1].abs() > 1.0, "a tilt to see");
+        // The same for the dimetric pair, and both have names.
+        let d = View::of(Orientation::DimetricBelow);
+        assert!(d.basis[2][2] < 0.0);
+        for o in [Orientation::IsometricBelow, Orientation::DimetricBelow] {
+            assert_eq!(Orientation::parse(o.name()), Some(o), "{}", o.name());
+        }
+        assert_eq!(Orientation::IsometricBelow.name(), "isometric_below");
+    }
 
     #[test]
     fn standard_frames_are_right_handed() {

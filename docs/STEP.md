@@ -84,11 +84,45 @@ a deliberate attacker who can write to the user's cache folder.
 
 A model view is a view of kind `model`. Options, stored in the view:
 orientation (front, back, left, right, top, bottom, isometric, ISO
-dimetric 1 : 1/2 : 1, free turn and tilt), style (visible lines, visible
-and hidden lines dashed, shaded picture, shaded with edges), the hidden
-line method (automatic, mesh, exact), the assembly nodes shown (paths;
-none listed means all) and the line widths. The model axes are x right, y
-back, z up; the front view looks along +y.
+dimetric 1 : 1/2 : 1, the same two from below, free turn and tilt),
+style (visible lines, visible and hidden lines dashed, shaded picture,
+shaded with edges), the hidden line method (automatic, mesh, exact), the
+assembly nodes shown (paths; none listed means all) and the line widths.
+The model axes are x right, y back, z up; the front view looks along +y.
+
+### From below, and mirrored
+
+Two different things, which a drawing must not confuse:
+
+- **`isometric_below` and `dimetric_below`** are *cameras*: the same
+  azimuth as their counterparts, the elevation below the horizon. You
+  see the faces that point down, and hidden-line removal gives a
+  genuinely different drawing -- in `fixtures/step/assembly.step` the
+  pins stand behind the plate instead of in front of it. World up is
+  still up on the sheet: the model is not turned over.
+- **Mirroring** (`item.set_side ... "back"`, Mirror in the inspector)
+  is a 2-D flip of the finished projection, left to right. The drawing
+  shows the same faces as before, the other way round, which is the
+  drafting convention for a view meant to be read from the other side.
+  A mirrored model view says `MIRRORED` in its name, because a drawing
+  that is not what the camera saw has to say so.
+
+**Turning** a view (`item.set_rotation`, or the 0/90/180/270 buttons)
+rotates the whole drawing on the sheet, which is what to reach for when
+a front view comes out upside down.
+
+Why new orientation names rather than a `from_below` flag beside the
+orientation: a flag would be meaningless for six of the eight named
+orientations (there is no `front` from below -- that is `back`, and
+`top` from below is `bottom`), so it would have to be explained
+wherever an orientation is shown, and the view's name prints the
+orientation as it stands (`ISOMETRIC BELOW  SCALE 1:1`). Documents
+written before this read unchanged: the orientation is a name in the
+file, and nothing already written uses the two new ones.
+
+All of this applies to a model view exactly as to a board view, and all
+of it is reachable in the Scale and rotation section of the inspector:
+scale, rotation, mirror and the view's name.
 
 Lines are vector paths in PDF, SVG and PNG; circles seen along their axis
 stay circular arcs (Bezier arcs, as PDF draws circles). The shaded styles

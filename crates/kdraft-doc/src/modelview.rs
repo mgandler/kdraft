@@ -92,7 +92,7 @@ impl Document {
     }
 }
 
-pub const ORIENTATIONS: [&str; 9] = [
+pub const ORIENTATIONS: [&str; 11] = [
     "front",
     "back",
     "left",
@@ -101,8 +101,18 @@ pub const ORIENTATIONS: [&str; 9] = [
     "bottom",
     "isometric",
     "dimetric",
+    // The same two cameras from underneath, which is not the same as a
+    // mirrored view from above: the faces seen are the ones facing down
+    // (see `docs/STEP.md`).
+    "isometric_below",
+    "dimetric_below",
     "free",
 ];
+
+/// An orientation as a view's name shows it: `ISOMETRIC BELOW`.
+pub fn orientation_label(o: &str) -> String {
+    o.replace('_', " ").to_uppercase()
+}
 
 pub const STYLES: [&str; 4] = ["visible", "hidden", "shaded", "shaded_edges"];
 

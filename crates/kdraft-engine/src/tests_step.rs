@@ -464,3 +464,100 @@ fn section_views_commands_drawing_undo_and_delete() {
     assert!(s.undo().is_some());
     assert!(s.find_item(&kdraft_doc::Id(sid)).is_some());
 }
+
+/// A model view can be turned and mirrored, and seen from underneath;
+/// the view's name says which.
+#[test]
+fn a_model_view_turns_mirrors_and_looks_from_below() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("assembly.step");
+    std::fs::copy(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/step/assembly.step"),
+        &f,
+    )
+    .unwrap();
+    let reg = Registry::new();
+    let mut s = Session::new_for_model(&f, None, &Default::default()).unwrap();
+    let id = s
+        .doc()
+        .pages
+        .iter()
+        .flat_map(|p| p.items.iter())
+        .find_map(|i| match i {
+            Item::View(v) if v.model_view().is_some() => Some(v.id.0.clone()),
+            _ => None,
+        })
+        .unwrap();
+    // The two new orientations are offered and accepted.
+    assert!(kdraft_doc::modelview::ORIENTATIONS.contains(&"isometric_below"));
+    assert!(kdraft_doc::modelview::ORIENTATIONS.contains(&"dimetric_below"));
+    reg.execute(
+        &mut s,
+        "view.set_model",
+        serde_json::json!({ "ids": [id], "orientation": "isometric_below" }),
+    )
+    .unwrap();
+    let view = |s: &Session| {
+        s.doc()
+            .pages
+            .iter()
+            .flat_map(|p| p.items.iter())
+            .find_map(|i| match i {
+                Item::View(v) if v.id.0 == id => Some(v.clone()),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(
+        view(&s).model_view().unwrap().orientation,
+        "isometric_below"
+    );
+    // Turning and mirroring are the view's own, as for a board view.
+    reg.execute(
+        &mut s,
+        "item.set_rotation",
+        serde_json::json!({ "ids": [id], "rotation": 180 }),
+    )
+    .unwrap();
+    reg.execute(
+        &mut s,
+        "item.set_side",
+        serde_json::json!({ "ids": [id], "side": "back" }),
+    )
+    .unwrap();
+    assert_eq!(view(&s).rotation, 180.0);
+    assert_eq!(view(&s).side, kdraft_doc::ViewSide::Back);
+    // Written and read back.
+    let p = dir.path().join("d.kdraft");
+    s.save(Some(&p)).unwrap();
+    let text = std::fs::read_to_string(&p).unwrap();
+    assert!(text.contains("(orientation isometric_below)"), "{text}");
+    let o = Session::open(&p).unwrap();
+    let v = o
+        .doc()
+        .pages
+        .iter()
+        .flat_map(|p| p.items.iter())
+        .find_map(|i| match i {
+            Item::View(v) if v.id.0 == id => Some(v.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(v.model_view().unwrap().orientation, "isometric_below");
+    assert_eq!(v.side, kdraft_doc::ViewSide::Back);
+    // The name says what the drawing is.
+    assert_eq!(
+        kdraft_doc::modelview::orientation_label("isometric_below"),
+        "ISOMETRIC BELOW"
+    );
+    // An orientation that does not exist is refused.
+    assert!(reg
+        .execute(
+            &mut s,
+            "view.set_model",
+            serde_json::json!({ "ids": [id], "orientation": "isometric_upside" })
+        )
+        .is_err());
+    s.undo().unwrap();
+}

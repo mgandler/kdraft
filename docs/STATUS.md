@@ -1572,6 +1572,39 @@ every item's bounds.
   depends on the item it follows, which is where that cache would go
   wrong quietly.
 
+## STEP views: mirror, turn, and a camera from below (2026-12-21)
+
+From the user: "on the step view allow the user to mirror or flip
+position. e.g. isometric on shows top, allow the user to show the
+bottom side in the same way. also for front view, if it is upside down,
+allow the user to mirror or rotate it by 180 degrees."
+
+- Two of the three already worked in the engine and were unreachable:
+  the inspector returned early for a model view, so rotation and
+  side/mirror had no control although `ViewMap` has always honoured
+  them. A model view now gets the rows that apply to it (scale,
+  rotation with the quarter-turn buttons, mirror, the view's name) and
+  none of those that do not (kind, layers, plot).
+- "Mirror / Normal / Mirrored" rather than "Top / Bottom": a STEP
+  assembly has no top and bottom side, and mirroring is a flip of the
+  projection, not another camera. Board views keep Top/Bottom, where it
+  means the side of the board.
+- A mirrored model view says `MIRRORED` in its name, as drafting
+  practice requires of a view that is not what the camera saw.
+- New orientations `isometric_below` and `dimetric_below`: the same
+  azimuth, the elevation below the horizon. Names rather than a flag,
+  because a flag means nothing for six of the eight named orientations
+  and the name is what the view's label prints; reasoning in
+  `docs/STEP.md`.
+- Checked by eye on kdraft's own `fixtures/step/assembly.step`, five
+  views exported to
+  `/home/claude/kdraft-samples/step-orientation/views-p1.png`:
+  isometric, isometric below (the pins stand behind the plate and only
+  their tops show -- the faces seen really are the ones underneath),
+  isometric mirrored (pins in front, plate the other way round, plainly
+  not the same drawing as "below"), front, and front turned 180 degrees
+  and mirrored (plate on top, pins hanging down).
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and

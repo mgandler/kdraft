@@ -119,3 +119,10 @@ pub const BOM_GROUP_RESET: &str = "kdraft's own";
 pub const BOM_GROUP_NONE: &str = "no grouping: one line per part";
 pub const BOM_GROUP_BY_FILTER: &str = "by filter";
 pub const BOM_GROUP_FILTER_NOTE: &str = "added by the filter of table";
+
+// --- STEP model views
+pub const MIRROR: &str = "Mirror";
+pub const MIRROR_OFF: &str = "Normal";
+pub const MIRROR_ON: &str = "Mirrored";
+pub const MIRROR_HINT: &str =
+    "flips the drawing left to right; to see the model from underneath, choose an orientation ending in _below";

@@ -1276,10 +1276,76 @@ impl App {
         });
     }
 
+    /// Turning a view on the sheet, in degrees and in quarter turns.
+    fn rotation_row(&mut self, ui: &mut egui::Ui, v: &kdraft_doc::View) {
+        ui.horizontal(|ui| {
+            Self::label_row(ui, "Rotation");
+            self.num(
+                ui,
+                "rotation",
+                Lead::Letter("R"),
+                Some(v.rotation),
+                "°",
+                (90.0, 1.0),
+                74.0,
+                "item.set_rotation",
+                &|r| json!({ "rotation": r }),
+            );
+            let segs = [
+                Seg::text("0"),
+                Seg::text("90"),
+                Seg::text("180"),
+                Seg::text("270"),
+            ];
+            let cur = [0.0, 90.0, 180.0, 270.0]
+                .iter()
+                .position(|a| (a - v.rotation).abs() < 1e-9);
+            if let Some(k) = w::segmented(ui, "rot", &segs, cur, 92.0) {
+                self.cmd(
+                    "item.set_rotation",
+                    json!({ "rotation": ([0.0, 90.0, 180.0, 270.0])[k] }),
+                );
+            }
+        });
+    }
+
+    /// Mirroring a model view left to right. The same field as a board
+    /// view's side, but a STEP model has no "top" and "bottom" side, and
+    /// mirroring is not the same as looking at the model from below
+    /// (that is an orientation).
+    fn mirror_row(&mut self, ui: &mut egui::Ui, v: &kdraft_doc::View) {
+        ui.horizontal(|ui| {
+            Self::label_row(ui, S::MIRROR);
+            let cur = usize::from(v.side == ViewSide::Back);
+            let r = w::segmented(
+                ui,
+                "mv-mirror",
+                &[Seg::text(S::MIRROR_OFF), Seg::text(S::MIRROR_ON)],
+                Some(cur),
+                150.0,
+            );
+            if let Some(k) = r {
+                self.cmd(
+                    "item.set_side",
+                    json!({ "ids": [v.id.0], "side": if k == 0 { "front" } else { "back" } }),
+                );
+            }
+        });
+        ui.label(
+            egui::RichText::new(S::MIRROR_HINT)
+                .font(text::small())
+                .color(self.tokens().text_secondary),
+        );
+    }
+
     fn view_sections(&mut self, ui: &mut egui::Ui, v: &kdraft_doc::View) {
         if v.kind == ViewKind::Model {
-            if self.section(ui, "scale1", "Scale") {
+            // A model view has no layers, no kind and no plot, but scale,
+            // rotation, mirroring and the view's name all apply to it.
+            if self.section(ui, "scale1", "Scale and rotation") {
                 self.scale_row(ui, Some(v.scale));
+                self.rotation_row(ui, v);
+                self.mirror_row(ui, v);
                 self.view_name_row(ui, v);
             }
             self.model_view_section(ui, v);
@@ -1291,35 +1357,7 @@ impl App {
         }
         if self.section(ui, "scale1", "Scale and rotation") {
             self.scale_row(ui, Some(v.scale));
-            ui.horizontal(|ui| {
-                Self::label_row(ui, "Rotation");
-                self.num(
-                    ui,
-                    "rotation",
-                    Lead::Letter("R"),
-                    Some(v.rotation),
-                    "°",
-                    (90.0, 1.0),
-                    74.0,
-                    "item.set_rotation",
-                    &|r| json!({ "rotation": r }),
-                );
-                let segs = [
-                    Seg::text("0"),
-                    Seg::text("90"),
-                    Seg::text("180"),
-                    Seg::text("270"),
-                ];
-                let cur = [0.0, 90.0, 180.0, 270.0]
-                    .iter()
-                    .position(|a| (a - v.rotation).abs() < 1e-9);
-                if let Some(k) = w::segmented(ui, "rot", &segs, cur, 92.0) {
-                    self.cmd(
-                        "item.set_rotation",
-                        json!({ "rotation": ([0.0, 90.0, 180.0, 270.0])[k] }),
-                    );
-                }
-            });
+            self.rotation_row(ui, v);
             self.view_name_row(ui, v);
         }
         if self.section(ui, "view", "View") {

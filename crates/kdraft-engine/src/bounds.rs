@@ -522,12 +522,26 @@ pub fn view_label(v: &kdraft_doc::View, ctx: &BoundsCtx<'_>) -> Option<LabelGeom
 }
 
 /// The text a view's name shows, as the renderer builds it.
+/// ` MIRRORED` when a model view is drawn mirrored: a drawing that is
+/// not what the camera saw has to say so.
+pub(crate) fn mirrored_label(v: &kdraft_doc::View) -> &'static str {
+    if v.side == kdraft_doc::ViewSide::Back {
+        " MIRRORED"
+    } else {
+        ""
+    }
+}
+
 fn view_label_text(v: &kdraft_doc::View, ctx: &BoundsCtx<'_>) -> String {
     let scale = kdraft_render::view::scale_label(v.scale);
     if let Some(mv) = v.model_view() {
         return match v.section() {
             Some(sec) => format!("SECTION {0}-{0}  {1}", sec.letter, scale),
-            None => format!("{}  {scale}", mv.orientation.to_uppercase()),
+            None => format!(
+                "{}{}  {scale}",
+                kdraft_doc::modelview::orientation_label(&mv.orientation),
+                mirrored_label(v)
+            ),
         };
     }
     if v.kind == kdraft_doc::ViewKind::Render3d {

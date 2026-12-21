@@ -469,3 +469,44 @@ fn a_section_view_moves_alone_and_with_its_parent() {
     assert!((p3.x - p0.x - 5.0).abs() < 1e-6);
     assert!((s3.x - s2.x - 5.0).abs() < 1e-6, "{s2:?} -> {s3:?}");
 }
+
+/// A model view's inspector offers what applies to it: scale, rotation,
+/// mirroring, the view's name and the model options -- and the two
+/// orientations that look at the model from underneath.
+#[test]
+fn a_model_view_can_be_turned_mirrored_and_seen_from_below() {
+    let dir = tempfile::tempdir().unwrap();
+    let step = dir.path().join("plate.step");
+    std::fs::copy(fixture("plate.step"), &step).unwrap();
+    let mut h = harness(Session::empty().unwrap());
+    h.run_steps(2);
+    h.state_mut().open_at_start(step.clone());
+    wait(&mut h, "document", |a| a.s.doc_path().is_some());
+    let vs = model_views(h.state());
+    let id = vs[0].id.0.clone();
+    h.state_mut().cmd("select.set", json!({ "ids": [id] }));
+    h.run_steps(3);
+    // The rows a model view has: scale and rotation, mirror, name.
+    h.get_by_label("Scale and rotation");
+    h.get_by_label("Rotation");
+    h.get_by_label(kdraft_ui::strings::MIRROR);
+    h.get_by_label("Model view");
+    // Turning it by half a turn, from the quarter-turn buttons.
+    h.get_by_label("180").click();
+    h.run_steps(3);
+    assert_eq!(model_views(h.state())[0].rotation, 180.0);
+    // Mirroring it.
+    h.get_by_label(kdraft_ui::strings::MIRROR_ON).click();
+    h.run_steps(3);
+    assert_eq!(model_views(h.state())[0].side, kdraft_doc::ViewSide::Back);
+    // And the orientation from underneath, which is a different camera.
+    h.state_mut().cmd(
+        "view.set_model",
+        json!({ "ids": [id], "orientation": "isometric_below" }),
+    );
+    h.run_steps(3);
+    assert_eq!(
+        model_views(h.state())[0].model_view().unwrap().orientation,
+        "isometric_below"
+    );
+}
