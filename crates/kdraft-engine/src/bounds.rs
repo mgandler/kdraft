@@ -33,6 +33,9 @@ pub struct BoundsCtx<'a> {
     pub mode: BoundsMode,
     /// 3D view pictures (their trimmed frames are the views' bounds).
     pub renders: Option<&'a kdraft_render::render3d::Renders>,
+    /// KiCad net classes, so a net legend measures the rows it will
+    /// draw. `None`: no classes, as a document without a project.
+    pub net_classes: Option<std::sync::Arc<kdraft_doc::netgroup::NetClasses>>,
 }
 
 /// The board box views are placed by: the outline box, else the box of the
@@ -151,7 +154,25 @@ pub fn item_bounds(item: &Item, ctx: &BoundsCtx<'_>) -> Option<BBox> {
                     );
                     return Some(bx);
                 }
-                // Not laid out (no board, or BOM/custom): the anchor only.
+                (Some(b), TableKind::NetLegend) => {
+                    // Laid out as the page draws it, so that it can be
+                    // hit, selected and dragged like any other table.
+                    let default = kdraft_doc::Document::new("");
+                    let doc = ctx.doc.unwrap_or(&default);
+                    let all = doc.net_groups();
+                    let classes = ctx.net_classes.clone().unwrap_or_default();
+                    let a = classes.assign(&all, b.net_names());
+                    let shown = kdraft_render::page::legend_groups(doc, t, &all);
+                    table::net_legend_table(&shown, &a, &all)
+                }
+                // A custom table holds rows of its own, which nothing
+                // fills in yet: its anchor is all there is to hit.
+                (_, TableKind::Custom) | (None, _) => {
+                    return Some(BBox::from_point(t.at));
+                }
+                // A kind added later lands here: give it an arm above
+                // rather than leaving it unmovable (see the test
+                // `every_table_kind_has_a_box_to_grab`).
                 _ => return Some(BBox::from_point(t.at)),
             };
             let style = TableStyle::from_style(&item.effective_style(ctx.styles));
@@ -419,6 +440,7 @@ mod tests {
         let ctx = BoundsCtx {
             bom: None,
             effective_bom: None,
+            net_classes: None,
             doc: None,
             board: None,
             fonts: &fonts,

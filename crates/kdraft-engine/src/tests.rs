@@ -1306,3 +1306,52 @@ fn style_commands_and_all_back_ends() {
     }
     assert_eq!(*s.doc(), original);
 }
+
+/// Every kind of table a document can hold must have a box to grab, or
+/// it cannot be hit, selected or dragged. The net legend had none (its
+/// bounds were a single point), which is why it could not be moved.
+#[test]
+fn every_table_kind_has_a_box_to_grab() {
+    let board =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/kicad9-bom.kicad_pcb");
+    let reg = Registry::new();
+    let mut s = Session::new_for_board(&board, None).unwrap();
+    reg.execute(&mut s, "page.add", serde_json::json!({ "title": "Tables" }))
+        .unwrap();
+    for (i, kind) in crate::commands::TABLE_KINDS.iter().enumerate() {
+        let o = reg
+            .execute(
+                &mut s,
+                "item.add_table",
+                serde_json::json!({ "kind": kind, "at": [20.0 + 60.0 * i as f64, 20.0] }),
+            )
+            .unwrap();
+        let id = kdraft_doc::Id(o.created[0].clone());
+        let item = s
+            .doc()
+            .pages
+            .iter()
+            .flat_map(|p| p.items.iter())
+            .find(|x| x.id() == Some(&id))
+            .unwrap()
+            .clone();
+        let b = s.item_bounds(&item).expect("a table has bounds");
+        if *kind == "custom" {
+            // The one exception, and it is deliberate: a custom table
+            // holds rows of its own that nothing fills in yet, so there
+            // is nothing to lay out. When that changes, give it an arm
+            // in `bounds.rs` and this test will say so.
+            assert_eq!(b.width(), 0.0, "custom table: {b:?}");
+            continue;
+        }
+        assert!(
+            b.width() > 1.0 && b.height() > 1.0,
+            "a {kind} table cannot be grabbed: {b:?}"
+        );
+        // And it can be hit where it is drawn.
+        assert!(
+            s.item_hit(&item, b.center(), 0.0),
+            "a {kind} table is not hit at its centre"
+        );
+    }
+}

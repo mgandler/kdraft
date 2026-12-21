@@ -25,7 +25,7 @@ const VIEW_KINDS: &[&str] = &[
     "layer",
     "render3d",
 ];
-const TABLE_KINDS: &[&str] = &["drill", "stackup", "bom", "custom", "net_legend"];
+pub(crate) const TABLE_KINDS: &[&str] = &["drill", "stackup", "bom", "custom", "net_legend"];
 const SIDES: &[&str] = &["front", "back"];
 const MARKS: &[&str] = &["none", "small", "actual", "default"];
 const RENDER_MODES: &[&str] = &["plot", "native", "default"];

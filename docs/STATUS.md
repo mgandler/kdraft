@@ -1605,6 +1605,35 @@ allow the user to mirror or rotate it by 180 degrees."
   not the same drawing as "below"), front, and front turned 180 degrees
   and mirrored (plate on top, pins hanging down).
 
+## The net legend can be grabbed (2026-12-21)
+
+From the user: "cant reposition net group table".
+
+- The cause: `item_bounds` in `crates/kdraft-engine/src/bounds.rs` had an
+  arm per table kind for drill, stackup and BOM, and a catch-all that
+  returned a single point. `TableKind::NetLegend` fell into the catch-all,
+  so the legend had a zero-size box: nothing on the canvas to hit, select,
+  drag or snap to, although the page drew it.
+- The fix lays the legend out exactly as the page does: the document's
+  groups, the groups the table shows (`page::legend_groups`), the net
+  classes of the board (new `BoundsCtx.net_classes`, filled in by the
+  session) and `table::net_legend_table`. The same rows are measured as
+  are drawn, so the box is the drawing.
+- Affected kinds: only `net_legend`. `custom` keeps a point on purpose --
+  nothing fills its rows yet -- and that is now said in the code and
+  asserted in the test rather than left to the catch-all.
+- Guard against the next kind: `every_table_kind_has_a_box_to_grab` in
+  `crates/kdraft-engine/src/tests.rs` walks `TABLE_KINDS`, adds each kind
+  to a page of a board document and requires a box over 1 mm in both
+  directions and a hit at its middle; a kind added later with no arm fails
+  it. `the_net_legend_can_be_selected_and_dragged` in
+  `crates/kdraft-ui/tests/nets.rs` clicks the legend on the canvas and
+  drags it. Both fail with the arm removed (the UI one reports the
+  zero-size box).
+- Checked by eye at `/home/claude/kdraft-samples/net-legend/`: the legend
+  is picked by a click (`2-picked.png`) and dragged from 40,40 to
+  141.5,118.5 (`3-moved.png`).
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and

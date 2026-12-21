@@ -812,6 +812,7 @@ impl Session {
             styles: &self.doc.styles,
             mode,
             renders: Some(&self.renders),
+            net_classes: Some(self.net_classes()),
         }
     }
 

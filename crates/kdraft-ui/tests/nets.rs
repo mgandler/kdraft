@@ -295,3 +295,67 @@ fn overlay_pick_from_the_window_and_class_search() {
     h.run_steps(3);
     assert!(h.state().net_groups.as_ref().unwrap().picked.is_empty());
 }
+
+/// The net legend can be picked up and moved like any other table: its
+/// bounds used to be a single point, so there was nothing on the canvas to
+/// grab.
+#[test]
+fn the_net_legend_can_be_selected_and_dragged() {
+    let mut h = harness();
+    h.run_steps(3);
+    h.state_mut()
+        .cmd("netgroup.add", json!({ "name": "Supply", "nets": ["VCC"] }));
+    h.state_mut()
+        .cmd("netgroup.add", json!({ "name": "Ground", "nets": ["GND"] }));
+    assert!(h.state_mut().cmd(
+        "item.add_table",
+        json!({ "kind": "net_legend", "at": [60.0, 60.0] })
+    ));
+    h.run_steps(3);
+    let legend = |app: &App| match app.s.doc().pages[0]
+        .items
+        .iter()
+        .find(|i| matches!(i, Item::Table(t) if t.kind == TableKind::NetLegend))
+        .expect("a net legend on the page")
+    {
+        Item::Table(t) => t.clone(),
+        o => panic!("{o:?}"),
+    };
+    let t = legend(h.state());
+    // It has a box of its own, and it is hit where it is drawn.
+    let item = Item::Table(t.clone());
+    let b = h.state().s.item_bounds(&item).expect("a box");
+    assert!(
+        b.max.x - b.min.x > 1.0 && b.max.y - b.min.y > 1.0,
+        "the legend has no box to grab: {b:?}"
+    );
+    let mid = Point::new((b.min.x + b.max.x) / 2.0, (b.min.y + b.max.y) / 2.0);
+    assert!(h.state().s.item_hit(&item, mid, 0.0), "no hit at {mid:?}");
+    // Clicked on the canvas it is selected, and dragged it moves.
+    let at = screen(h.state(), mid);
+    click_at(&mut h, at);
+    assert_eq!(
+        h.state().s.selection.items,
+        vec![t.id.clone()],
+        "the legend was not selected"
+    );
+    let to = Point::new(mid.x + 20.0, mid.y + 15.0);
+    let (from, dest) = (screen(h.state(), mid), screen(h.state(), to));
+    h.hover_at(from);
+    h.step();
+    h.drag_at(from);
+    h.step();
+    for k in 1..=6 {
+        h.hover_at(from + (dest - from) * (k as f32 / 6.0));
+        h.step();
+    }
+    h.drop_at(dest);
+    h.run_steps(3);
+    let moved = legend(h.state());
+    assert!(
+        (moved.at.x - t.at.x).abs() > 10.0 && (moved.at.y - t.at.y).abs() > 5.0,
+        "the legend did not move: {:?} -> {:?}",
+        t.at,
+        moved.at
+    );
+}

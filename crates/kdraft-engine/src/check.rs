@@ -726,6 +726,7 @@ pub fn check(s: &mut Session) -> Report {
                     let ctx = crate::bounds::BoundsCtx {
                         bom: None,
                         effective_bom: None,
+                        net_classes: None,
                         doc: Some(&inputs.doc),
                         board: Some(&board),
                         fonts: &inputs.fonts,
