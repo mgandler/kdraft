@@ -71,7 +71,13 @@ model (marked "NATIVE PREVIEW").
   Snap guides: orange to other items, green to page and drawing area,
   violet for equal spacing. **Alt** while hovering shows the gaps in mm
   between the selection and the hovered item, or to the drawing-area
-  edges. Floating tool bar at the bottom: Select, Hand, then groups with a
+  edges. **Shift** while dragging the selection locks the move to one
+  axis: whichever of horizontal and vertical the pointer has gone
+  further along, said in the status bar ("locked to horizontal
+  (Shift)"). The axis follows the pointer, so swinging round changes it
+  without releasing, and letting Shift go frees the move again. A
+  dimension's offset is not locked: it already follows the kind of
+  dimension it is. Floating tool bar at the bottom: Select, Hand, then groups with a
   caret for the variants (views, tables, dimensions, callout/notes/text,
   line/rectangle), snap and grid toggles.
 - **Right**: inspector. Header with the selection's name and the zoom
@@ -131,11 +137,11 @@ Missing input is asked for or defaulted, not refused:
 | Horizontal / vertical / aligned dimension | first anchor, second anchor (same view), then the offset (rubber band with the value) |
 | Radius / diameter | a hole, arc or circle, then the leader direction |
 | Ordinate | datum anchor, measured anchor, then the leader (mostly vertical: x value) |
-| Callout (number) | a pad or footprint origin, then the balloon; the next number is shown at the pointer and the tool stays on for the next one |
+| Callout (number) | a pad or footprint origin, then the balloon (Shift: straight across or straight down from the part); the next number is shown at the pointer and the tool stays on for the next one |
 | Callout (BOM item), Callout (note) | as above; the balloon shows the part's BOM item number, or a note's number (the first note, else a new note list) |
 | Note list, text | place at the click |
-| Line, rectangle | two corners |
-| Polyline (P) | click the points; double-click or Enter finishes |
+| Line, rectangle | two corners; a line with Shift held is horizontal or vertical, whichever the pointer is nearer |
+| Polyline (P) | click the points (Shift: the next point straight across or straight down from the one before); double-click or Enter finishes |
 | Circle (C) | the centre, then a point on the circle |
 | Section view | on a model view: the cutting line's start, its end (snaps to horizontal or vertical within 3 degrees; Shift: always), then move the pointer to the side to look at and click to place |
 | Image (Insert > Image…) | choose the file, then click where its centre goes (an outline of its size follows the pointer) |

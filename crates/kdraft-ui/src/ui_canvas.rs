@@ -1233,7 +1233,7 @@ impl App {
         if !self.drag.is_idle() {
             if let Some(l) = latest {
                 let p = self.camera.to_sheet(pt(l, origin));
-                for a in self.drag.moved(p, DRAG_THRESHOLD_PX * mm_per_px) {
+                for a in self.drag.moved(p, DRAG_THRESHOLD_PX * mm_per_px, shift) {
                     self.drag_action(a, Some(p));
                 }
                 if primary_released {
@@ -1289,11 +1289,10 @@ impl App {
             None => raw,
         };
         self.tool.shift = resp.ctx.input(|i| i.modifiers.shift);
-        let p = if self.tool.kind == ToolKind::Section && self.tool.poly.len() == 1 {
-            crate::tools::constrain_line(self.tool.poly[0], p, self.tool.shift)
-        } else {
-            p
-        };
+        // Snapped first (above), then pulled onto the axis: the free
+        // coordinate keeps the grid, the locked one comes from the
+        // point the line starts at.
+        let p = self.tool.constrained(p);
         self.tool.moved(p);
         if resp.double_clicked() && self.tool.kind == ToolKind::Polyline {
             match self.tool.finish() {
@@ -1388,7 +1387,9 @@ impl App {
                     self.s.begin_gesture("Move");
                 }
             }
-            Action::PreviewMove(raw) if self.dim_drag.is_some() => {
+            // A dimension's offset follows the kind of dimension it is
+            // (horizontal, vertical, aligned), so Shift does not lock it.
+            Action::PreviewMove(raw, _) if self.dim_drag.is_some() => {
                 let Some((id, start, g)) = self.dim_drag.clone() else {
                     return;
                 };
@@ -1411,12 +1412,18 @@ impl App {
                     }
                 }
             }
-            Action::PreviewMove(raw) => {
+            Action::PreviewMove(raw, lock) => {
+                self.axis_lock = lock;
                 let tol = SNAP_TOLERANCE_PX / self.camera.zoom;
+                // Locked before snapping, so alignment guides are sought
+                // along the axis, and again after it, so a guide across
+                // the axis cannot break the lock.
+                let raw = lock.map_or(raw, |a| a.lock(raw));
                 let (d, guides) = match &self.move_ctx {
                     Some(c) => c.delta(raw, self.snap, tol),
                     None => (raw, Vec::new()),
                 };
+                let d = lock.map_or(d, |a| a.lock(d));
                 self.guides = guides;
                 // Alt-drag of linked items moves them alone: it edits
                 // their link offsets. Section views always move alone.
@@ -1446,6 +1453,7 @@ impl App {
             }
             Action::Commit => {
                 self.s.commit_gesture();
+                self.axis_lock = None;
                 self.guides.clear();
                 self.move_ctx = None;
                 self.dim_drag = None;
@@ -1453,6 +1461,7 @@ impl App {
             }
             Action::Cancel => {
                 self.s.cancel_gesture();
+                self.axis_lock = None;
                 self.guides.clear();
                 self.move_ctx = None;
                 self.dim_drag = None;

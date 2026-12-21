@@ -228,6 +228,9 @@ pub struct App {
     pub sel_vertex: Option<(Id, usize)>,
     /// Shift held this frame (canvas).
     pub shift_held: bool,
+    /// The axis a move gesture is locked to while Shift is held (the
+    /// status bar says so; a drawing tool asks its own tool state).
+    pub axis_lock: Option<crate::drag::Axis>,
     /// Items waiting for a reference pick ("Link placement to...").
     /// Picking for "Link placement to...": the items to link; empty
     /// while the user still picks the item to link.
@@ -536,6 +539,7 @@ impl App {
             edit_drag: None,
             sel_vertex: None,
             shift_held: false,
+            axis_lock: None,
             link_pick: None,
             then_tool: None,
             layer_pages: None,

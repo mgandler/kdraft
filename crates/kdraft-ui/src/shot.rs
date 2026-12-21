@@ -330,8 +330,16 @@ impl Shooter {
         }
     }
 
-    /// One frame with `events`.
+    /// One frame with `events`. Modifiers set by a `mods` step are sent
+    /// again every frame, so a script can drag or draw with Shift down.
     pub fn frame(&mut self, app: &mut App, events: Vec<Event>) {
+        let events = if self.modifiers == Modifiers::NONE {
+            events
+        } else {
+            let mut v = vec![Event::ModifiersChanged(self.modifiers)];
+            v.extend(events);
+            v
+        };
         self.time += 0.1;
         let input = egui::RawInput {
             time: Some(self.time),
@@ -490,6 +498,8 @@ pub enum Step {
     Cmd(String, serde_json::Value),
     /// A UI action by name (see [`App::run_named`]).
     Ui(String),
+    /// Modifiers held from here on ("shift", "ctrl+alt", "" for none).
+    Mods(Modifiers),
     Wait(u64),
     /// Mouse wheel at the pointer, in points (positive y scrolls up).
     Scroll(egui::Vec2),
@@ -562,6 +572,8 @@ pub fn parse_script(text: &str, base: &Path) -> Result<Vec<Step>, String> {
                 c.as_str().ok_or_else(bad)?.to_string(),
                 o.get("args").cloned().unwrap_or(serde_json::json!({})),
             )
+        } else if let Some(m) = o.get("mods") {
+            Step::Mods(mods(m.as_str().ok_or_else(bad)?))
         } else if let Some(u) = o.get("ui") {
             Step::Ui(u.as_str().ok_or_else(bad)?.to_string())
         } else if let Some(d) = o.get("scroll") {
@@ -601,6 +613,10 @@ pub fn run_script(app: &mut App, sh: &mut Shooter, steps: &[Step]) -> Result<Vec
                 sh.frame(app, Vec::new());
             }
             Step::Key(k, m) => sh.key(app, *k, *m),
+            Step::Mods(m) => {
+                sh.modifiers = *m;
+                sh.frame(app, vec![Event::ModifiersChanged(*m)]);
+            }
             Step::Text(t) => sh.text(app, t),
             Step::Cmd(c, a) => {
                 app.cmd(c, a.clone());

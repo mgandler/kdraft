@@ -7,6 +7,41 @@ use kdraft_doc::Id;
 
 use crate::hit::{rect_from, Handle};
 
+/// The axis a gesture is locked to while Shift is held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    Horizontal,
+    Vertical,
+}
+
+impl Axis {
+    /// The axis of the larger displacement; horizontal when equal, so a
+    /// gesture that has not moved yet does not flip about.
+    pub fn of(d: Point) -> Axis {
+        if d.y.abs() > d.x.abs() {
+            Axis::Vertical
+        } else {
+            Axis::Horizontal
+        }
+    }
+
+    /// `d` with the other component dropped.
+    pub fn lock(self, d: Point) -> Point {
+        match self {
+            Axis::Horizontal => Point::new(d.x, 0.0),
+            Axis::Vertical => Point::new(0.0, d.y),
+        }
+    }
+
+    /// For the status bar.
+    pub fn label(self) -> &'static str {
+        match self {
+            Axis::Horizontal => "locked to horizontal (Shift)",
+            Axis::Vertical => "locked to vertical (Shift)",
+        }
+    }
+}
+
 /// What the pointer went down on.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Press {
@@ -40,8 +75,9 @@ pub enum Action {
     ClearSelection,
     /// Start a move gesture of the selection.
     BeginMove,
-    /// Raw (unsnapped) delta since the press, sheet mm.
-    PreviewMove(Point),
+    /// Raw (unsnapped) delta since the press, sheet mm, and the axis it
+    /// is locked to while Shift is held.
+    PreviewMove(Point, Option<Axis>),
     /// Start a scale gesture of the selected view.
     BeginScale,
     PreviewScale(f64),
@@ -96,6 +132,13 @@ pub fn snap_scale(raw: f64, free: bool) -> f64 {
         .unwrap_or(raw)
 }
 
+/// The axis to lock a move to, or `None` when Shift is not held. The
+/// axis follows the larger displacement since the press, so it changes
+/// as the pointer swings round without the gesture being restarted.
+fn lock(d: Point, shift: bool) -> Option<Axis> {
+    shift.then(|| Axis::of(d))
+}
+
 /// Pointer travel before a press becomes a drag, sheet mm (the app passes
 /// a screen distance converted to mm).
 impl Drag {
@@ -130,12 +173,16 @@ impl Drag {
         out
     }
 
-    pub fn moved(&mut self, p: Point, threshold: f64) -> Vec<Action> {
+    /// `shift`: held now, not at the press -- the lock is picked up and
+    /// dropped in the middle of a gesture.
+    pub fn moved(&mut self, p: Point, threshold: f64, shift: bool) -> Vec<Action> {
         match self.clone() {
+            // `held`: Shift at the press, which adds to the selection;
+            // `shift` is Shift now, which locks the move to an axis.
             Drag::Pending {
                 start,
                 press,
-                shift,
+                shift: held,
             } => {
                 if start.dist(p) < threshold {
                     return vec![];
@@ -143,12 +190,12 @@ impl Drag {
                 match press {
                     Press::Item { id, selected } => {
                         let mut out = Vec::new();
-                        if shift && !selected {
+                        if held && !selected {
                             out.push(Action::Toggle(id));
                         }
                         *self = Drag::Moving { start };
                         out.push(Action::BeginMove);
-                        out.push(Action::PreviewMove(p - start));
+                        out.push(Action::PreviewMove(p - start, lock(p - start, shift)));
                         out
                     }
                     Press::ScaleHandle { bbox, scale, .. } => {
@@ -164,7 +211,7 @@ impl Drag {
                             scale,
                         };
                         let mut out = vec![Action::BeginScale];
-                        out.extend(self.moved(p, threshold));
+                        out.extend(self.moved(p, threshold, shift));
                         out
                     }
                     Press::Handle(h) => {
@@ -175,13 +222,15 @@ impl Drag {
                         *self = Drag::Marquee {
                             start,
                             now: p,
-                            additive: shift,
+                            additive: held,
                         };
                         vec![Action::Marquee(rect_from(start, p))]
                     }
                 }
             }
-            Drag::Moving { start } => vec![Action::PreviewMove(p - start)],
+            Drag::Moving { start } => {
+                vec![Action::PreviewMove(p - start, lock(p - start, shift))]
+            }
             Drag::Editing => vec![Action::PreviewEdit(p)],
             Drag::Scaling {
                 centre,
@@ -280,15 +329,18 @@ mod tests {
             false,
         );
         assert_eq!(a, vec![Action::SelectOnly(id("a"))]);
-        assert!(d.moved(Point::new(1.1, 1.0), 0.5).is_empty());
-        let a = d.moved(Point::new(3.0, 1.0), 0.5);
+        assert!(d.moved(Point::new(1.1, 1.0), 0.5, false).is_empty());
+        let a = d.moved(Point::new(3.0, 1.0), 0.5, false);
         assert_eq!(
             a,
-            vec![Action::BeginMove, Action::PreviewMove(Point::new(2.0, 0.0))]
+            vec![
+                Action::BeginMove,
+                Action::PreviewMove(Point::new(2.0, 0.0), None)
+            ]
         );
         assert_eq!(
-            d.moved(Point::new(4.0, 2.0), 0.5),
-            vec![Action::PreviewMove(Point::new(3.0, 1.0))]
+            d.moved(Point::new(4.0, 2.0), 0.5, false),
+            vec![Action::PreviewMove(Point::new(3.0, 1.0), None)]
         );
         assert_eq!(d.release(Point::new(4.0, 2.0)), vec![Action::Commit]);
         assert!(d.is_idle());
@@ -325,7 +377,7 @@ mod tests {
             },
             true,
         );
-        let a = d.moved(Point::new(5.0, 0.0), 0.5);
+        let a = d.moved(Point::new(5.0, 0.0), 0.5, true);
         assert_eq!(a[0], Action::Toggle(id("c")));
         assert_eq!(a[1], Action::BeginMove);
     }
@@ -337,7 +389,7 @@ mod tests {
         assert_eq!(d.release(Point::ORIGIN), vec![Action::ClearSelection]);
         d.press(Point::ORIGIN, Press::Empty, true);
         assert!(matches!(
-            d.moved(Point::new(5.0, 5.0), 0.5)[0],
+            d.moved(Point::new(5.0, 5.0), 0.5, true)[0],
             Action::Marquee(_)
         ));
         let a = d.release(Point::new(6.0, -2.0));
@@ -356,7 +408,7 @@ mod tests {
             },
             false,
         );
-        d.moved(Point::new(5.0, 0.0), 0.5);
+        d.moved(Point::new(5.0, 0.0), 0.5, false);
         assert_eq!(d.cancel(), vec![Action::Cancel]);
         assert!(d.release(Point::ORIGIN).is_empty());
     }
@@ -377,9 +429,63 @@ mod tests {
             },
             false,
         );
-        let a = d.moved(Point::new(20.0, 20.0), 0.5);
+        let a = d.moved(Point::new(20.0, 20.0), 0.5, false);
         assert_eq!(a[0], Action::BeginScale);
         assert_eq!(a[1], Action::PreviewScale(4.0));
         assert_eq!(d.release(Point::new(20.0, 20.0)), vec![Action::Commit]);
+    }
+
+    /// Shift locks a move to one axis, picked from the larger
+    /// displacement since the press and followed live.
+    #[test]
+    fn shift_locks_a_move_to_one_axis() {
+        let mut d = Drag::default();
+        d.press(
+            Point::ORIGIN,
+            Press::Item {
+                id: id("a"),
+                selected: true,
+            },
+            false,
+        );
+        // Mostly sideways: horizontal.
+        let a = d.moved(Point::new(10.0, 3.0), 0.5, true);
+        assert_eq!(
+            a,
+            vec![
+                Action::BeginMove,
+                Action::PreviewMove(Point::new(10.0, 3.0), Some(Axis::Horizontal))
+            ]
+        );
+        // Swung round without releasing: vertical now.
+        assert_eq!(
+            d.moved(Point::new(4.0, 20.0), 0.5, true),
+            vec![Action::PreviewMove(
+                Point::new(4.0, 20.0),
+                Some(Axis::Vertical)
+            )]
+        );
+        // Shift let go in the middle of the gesture: free again.
+        assert_eq!(
+            d.moved(Point::new(4.0, 20.0), 0.5, false),
+            vec![Action::PreviewMove(Point::new(4.0, 20.0), None)]
+        );
+        assert_eq!(d.release(Point::new(4.0, 20.0)), vec![Action::Commit]);
+    }
+
+    #[test]
+    fn a_locked_axis_drops_the_other_component() {
+        assert_eq!(
+            Axis::Horizontal.lock(Point::new(3.0, -7.0)),
+            Point::new(3.0, 0.0)
+        );
+        assert_eq!(
+            Axis::Vertical.lock(Point::new(3.0, -7.0)),
+            Point::new(0.0, -7.0)
+        );
+        assert_eq!(Axis::of(Point::new(-9.0, 2.0)), Axis::Horizontal);
+        assert_eq!(Axis::of(Point::new(1.0, -2.0)), Axis::Vertical);
+        // Nothing moved yet: horizontal, and it does not flutter.
+        assert_eq!(Axis::of(Point::ORIGIN), Axis::Horizontal);
     }
 }

@@ -336,6 +336,57 @@ impl Tool {
         self.stage == Stage::Start
     }
 
+    /// The point the line being drawn runs from, when the tool is
+    /// drawing one. A rectangle, a circle and a dimension have no such
+    /// line: a rectangle's sides are horizontal and vertical already, a
+    /// circle has no direction, and a dimension's offset follows the
+    /// kind of dimension it is.
+    pub fn line_anchor(&self) -> Option<Point> {
+        use ToolKind as K;
+        match self.kind {
+            K::Section => (self.poly.len() == 1).then(|| self.poly[0]),
+            K::Polyline => self.poly.last().copied(),
+            K::Line => match self.stage {
+                Stage::One(_, start) => Some(start),
+                _ => None,
+            },
+            // The leader of a callout, from the anchor it points at.
+            K::Callout(_) => match &self.stage {
+                Stage::One(Some(a), _) => Some(a.sheet),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The pointer position a drawing tool should use: with Shift held,
+    /// pulled onto the horizontal or vertical through
+    /// [`Tool::line_anchor`], whichever is nearer. The cutting line of a
+    /// section keeps its own snap within [`SECTION_SNAP_DEG`] without
+    /// Shift. Grid and anchor snapping run first (the app snaps before
+    /// it calls this), so the free coordinate stays on the grid and the
+    /// locked one comes from the anchor.
+    pub fn constrained(&self, p: Point) -> Point {
+        let Some(a) = self.line_anchor() else {
+            return p;
+        };
+        if !self.shift && self.kind != ToolKind::Section {
+            return p;
+        }
+        constrain_line(a, p, self.shift)
+    }
+
+    /// The axis a drawing tool is locked to right now, for the status
+    /// bar; `None` when nothing is locked.
+    pub fn locked_axis(&self) -> Option<crate::drag::Axis> {
+        let a = self.line_anchor()?;
+        let p = self.pointer?;
+        if !self.shift {
+            return None;
+        }
+        Some(crate::drag::Axis::of(p - a))
+    }
+
     /// Pointer moved.
     pub fn moved(&mut self, p: Point) {
         self.pointer = Some(p);
@@ -563,9 +614,12 @@ impl Tool {
             (K::View(_) | K::Table(_) | K::Notes | K::Text, _) => "click to place",
             (K::Image, _) => "click to place the picture (its centre)",
             (K::Line | K::Rect, Stage::Start) => "click the first corner",
-            (K::Line | K::Rect, _) => "click the second corner",
+            (K::Line, _) => "click the other end (Shift: horizontal or vertical)",
+            (K::Rect, _) => "click the second corner",
             (K::Polyline, Stage::Start) => "click the first point",
-            (K::Polyline, _) => "click more points; double-click or Enter finishes",
+            (K::Polyline, _) => {
+                "click more points (Shift: horizontal or vertical); double-click or Enter finishes"
+            }
             (K::Circle, Stage::Start) => "click the centre",
             (K::Circle, _) => "click a point on the circle",
             (K::DimLinear(_), Stage::Start) => "pick the first anchor",
@@ -580,7 +634,7 @@ impl Tool {
             (K::DimOrdinate, Stage::One(..)) => "pick the anchor to measure",
             (K::DimOrdinate, Stage::Two(..)) => "click to place the leader",
             (K::Callout(_), Stage::Start) => "pick the part",
-            (K::Callout(_), _) => "click to place the balloon",
+            (K::Callout(_), _) => "click to place the balloon (Shift: straight from the part)",
             (K::NetPick, _) => {
                 "click copper to tick its net; Shift+click adds it to the current group"
             }
@@ -759,5 +813,62 @@ mod tests {
             t.click(Point::new(20.0, 0.0), None),
             Out::Place(Placement::Callout { .. })
         ));
+    }
+
+    /// Shift pulls the point being drawn onto the horizontal or
+    /// vertical through the point the line runs from; a rectangle and a
+    /// circle have no such line.
+    #[test]
+    fn shift_constrains_what_is_drawn() {
+        let mut t = Tool::new(ToolKind::Line);
+        assert_eq!(t.line_anchor(), None);
+        t.click(Point::new(10.0, 10.0), None);
+        assert_eq!(t.line_anchor(), Some(Point::new(10.0, 10.0)));
+        // Without Shift the point is left alone.
+        assert_eq!(
+            t.constrained(Point::new(40.0, 14.0)),
+            Point::new(40.0, 14.0)
+        );
+        t.shift = true;
+        // Mostly sideways: onto the horizontal, keeping the x snapped.
+        assert_eq!(
+            t.constrained(Point::new(40.0, 14.0)),
+            Point::new(40.0, 10.0)
+        );
+        // Mostly up or down: onto the vertical.
+        assert_eq!(
+            t.constrained(Point::new(14.0, 40.0)),
+            Point::new(10.0, 40.0)
+        );
+        t.moved(Point::new(14.0, 40.0));
+        assert_eq!(t.locked_axis(), Some(crate::drag::Axis::Vertical));
+        t.shift = false;
+        assert_eq!(t.locked_axis(), None);
+        t.shift = true;
+
+        // A polyline measures from the point before, not the first one.
+        let mut t = Tool::new(ToolKind::Polyline);
+        t.shift = true;
+        t.click(Point::new(0.0, 0.0), None);
+        t.click(Point::new(0.0, 20.0), None);
+        assert_eq!(t.line_anchor(), Some(Point::new(0.0, 20.0)));
+        assert_eq!(
+            t.constrained(Point::new(30.0, 23.0)),
+            Point::new(30.0, 20.0)
+        );
+
+        // A rectangle and a circle are not lines: Shift does nothing.
+        for k in [ToolKind::Rect, ToolKind::Circle] {
+            let mut t = Tool::new(k);
+            t.shift = true;
+            t.click(Point::new(10.0, 10.0), None);
+            t.moved(Point::new(40.0, 14.0));
+            assert_eq!(t.line_anchor(), None);
+            assert_eq!(
+                t.constrained(Point::new(40.0, 14.0)),
+                Point::new(40.0, 14.0)
+            );
+            assert_eq!(t.locked_axis(), None);
+        }
     }
 }

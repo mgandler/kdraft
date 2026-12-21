@@ -1634,6 +1634,52 @@ From the user: "cant reposition net group table".
   is picked by a click (`2-picked.png`) and dragged from 40,40 to
   141.5,118.5 (`3-moved.png`).
 
+## Shift locks a drag or a drawn line to one axis (2026-12-21)
+
+From the user: "add the feature to lock dragging or drawing to
+horizontal or vertical lines by holding shift key."
+
+- Moving items: `Drag::moved` now takes Shift as it is held *now*, not
+  as it was at the press, and reports the axis with the preview
+  (`Action::PreviewMove(delta, Option<Axis>)`). The axis is the one the
+  pointer has gone further along, so it changes while the gesture runs
+  and is dropped the moment Shift is let go.
+- Order of lock and snap: the raw delta is locked, then the move's own
+  snapping and alignment guides run on it, then the lock is applied
+  again, so a guide across the axis cannot break it. For a drawing tool
+  it is the other way round -- grid and anchor snapping first, then the
+  pull onto the axis -- so the free coordinate stays on the grid and the
+  locked one comes from the point the line starts at.
+- Drawing: `Tool::line_anchor` says what a tool draws from (a line's
+  first point, a polyline's point before, the section's first end, a
+  callout's part), and `Tool::constrained` pulls the pointer onto its
+  horizontal or vertical while Shift is held. A rectangle, a circle and
+  a dimension have no such line: a rectangle's sides are axis-parallel
+  already, a circle has no direction, and a dimension's offset follows
+  the kind of dimension it is, so Shift leaves all three alone and
+  cannot fight `LinearKind::Horizontal`/`Vertical`.
+- The section line keeps the snap it always had (within 3 degrees
+  without Shift, forced with it); vertex handles keep their 45-degree
+  Shift constraint, and an image corner handle keeps Shift as the
+  aspect-ratio switch. Shift at the press still adds to the selection
+  and still makes a marquee additive -- press-time Shift and
+  gesture-time Shift are read separately, so neither took the other's
+  place.
+- The status bar says "locked to horizontal (Shift)" or "locked to
+  vertical (Shift)" while a lock holds, for a move and for a drawing
+  tool alike.
+- Tests: unit tests of the axis choice and of the live switch in
+  `drag.rs`, of `line_anchor`/`constrained` in `tools.rs`, and four
+  kittests in `crates/kdraft-ui/tests/shift_lock.rs` (a locked move, the
+  axis following the pointer within one gesture, a drawn line, a
+  polyline where only the middle segment is locked).
+- The screenshot script can now hold modifiers (`{"mods":"shift"}`),
+  which is what let the feature be seen headless. Checked by eye at
+  `/home/claude/kdraft-samples/shift-lock/`: a drag that keeps Y at 150
+  while X moves, the same gesture swung downward with X back at 60, and
+  a line drawn horizontally while the pointer is 20 px above the first
+  point.
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and
