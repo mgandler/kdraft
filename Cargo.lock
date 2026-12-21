@@ -1932,7 +1932,7 @@ dependencies = [
 
 [[package]]
 name = "kdraft-board"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "kdraft-sexpr",
@@ -1944,7 +1944,7 @@ dependencies = [
 
 [[package]]
 name = "kdraft-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -1965,7 +1965,7 @@ dependencies = [
 
 [[package]]
 name = "kdraft-doc"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "kdraft-board",
  "kdraft-layout",
@@ -1978,7 +1978,7 @@ dependencies = [
 
 [[package]]
 name = "kdraft-engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "kdraft-board",
@@ -2001,7 +2001,7 @@ dependencies = [
 
 [[package]]
 name = "kdraft-layout"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "kdraft-board",
  "proptest",
@@ -2009,7 +2009,7 @@ dependencies = [
 
 [[package]]
 name = "kdraft-odb"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "flate2",
@@ -2023,7 +2023,7 @@ dependencies = [
 
 [[package]]
 name = "kdraft-plot"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "kdraft-board",
  "kdraft-source",
@@ -2036,7 +2036,7 @@ dependencies = [
 
 [[package]]
 name = "kdraft-render"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "gif",
  "image-webp",
@@ -2060,7 +2060,7 @@ dependencies = [
 
 [[package]]
 name = "kdraft-sexpr"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "proptest",
  "thiserror 2.0.21",
@@ -2068,7 +2068,7 @@ dependencies = [
 
 [[package]]
 name = "kdraft-sheet"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "kdraft-board",
  "kdraft-sexpr",
@@ -2080,7 +2080,7 @@ dependencies = [
 
 [[package]]
 name = "kdraft-source"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "kdraft-board",
@@ -2094,7 +2094,7 @@ dependencies = [
 
 [[package]]
 name = "kdraft-step"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "occt-wasm",
@@ -2104,7 +2104,7 @@ dependencies = [
 
 [[package]]
 name = "kdraft-ui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "blake3",
@@ -2127,7 +2127,7 @@ dependencies = [
 
 [[package]]
 name = "kdraft-version"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "khronos-egl"

@@ -84,7 +84,7 @@ drawn without KiCad):
 
 ## Status
 
-Version 0.1.0, early. It is used on one real four-layer board (350
+Version 0.1.1, early. It is used on one real four-layer board (350
 footprints) with KiCad 10.0.8 on Windows; expect rough edges.
 
 | | |
@@ -208,9 +208,9 @@ see Requirements.
 **Which build is this?** Help > About in the editor, or `kdraft
 --version`. A release says its version (`0.2.0`); a development build
 says the version, the commit it was built from and the day
-(`0.1.0 dev 1a2b3c4 (2026-12-17)`), so a downloaded build can be traced
+(`0.1.1 dev 1a2b3c4 (2026-12-17)`), so a downloaded build can be traced
 to a commit; a build made from the source says
-`0.1.0 (built from source)`. Drawings carry the plain version and never
+`0.1.1 (built from source)`. Drawings carry the plain version and never
 the commit.
 
 The installers are not code-signed. Windows SmartScreen shows "Windows

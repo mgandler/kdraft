@@ -9,7 +9,7 @@
 
 name = "kdraft"
 product-name = "kdraft"
-version = "0.1.0"
+version = "0.1.1"
 identifier = "io.github.mgandler.kdraft"
 description = "Fabrication and assembly drawings for KiCad boards"
 long-description = """
