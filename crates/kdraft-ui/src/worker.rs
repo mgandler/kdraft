@@ -102,10 +102,19 @@ impl<J: Send + 'static, R: Send + 'static> Worker<J, R> {
         }
     }
 
-    /// Queues `job` for `slot`, replacing a pending job of the same slot.
+    /// Queues `job` for `slot`, replacing a pending job of the same
+    /// slot. A job of that slot that is already running is superseded by
+    /// this one, so its cancel flag is set: one that can stop early
+    /// (a section cut) does, instead of finishing a picture that is
+    /// about to be replaced.
     pub fn submit(&self, slot: &str, job: J) {
         let mut q = self.shared.q.lock().unwrap_or_else(|e| e.into_inner());
         q.jobs.retain(|(s, _)| s != slot);
+        for (s, c) in &q.running {
+            if s == slot {
+                c.store(true, Ordering::Relaxed);
+            }
+        }
         q.jobs.push_back((slot.to_string(), job));
         drop(q);
         self.shared.cv.notify_one();
@@ -115,6 +124,15 @@ impl<J: Send + 'static, R: Send + 'static> Worker<J, R> {
     pub fn is_pending(&self, slot: &str) -> bool {
         let q = self.shared.q.lock().unwrap_or_else(|e| e.into_inner());
         q.jobs.iter().any(|(s, _)| s == slot)
+    }
+
+    /// Whether a job for `slot` has been picked up and not finished
+    /// (and has not been cancelled).
+    pub fn is_running(&self, slot: &str) -> bool {
+        let q = self.shared.q.lock().unwrap_or_else(|e| e.into_inner());
+        q.running
+            .iter()
+            .any(|(s, c)| s == slot && !c.load(Ordering::Relaxed))
     }
 
     /// Jobs waiting plus running; a running job whose flag is set is
@@ -344,5 +362,50 @@ mod tests {
         assert!(seen.load(Ordering::Relaxed), "the job never saw the flag");
         // The slot is clear again.
         assert_eq!(w.busy(), 0);
+    }
+
+    /// A newer job for the same slot cancels the one running: "latest
+    /// wins" for work that has already started, not only for work that
+    /// waits.
+    #[test]
+    fn a_newer_job_cancels_the_one_running() {
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let g = Arc::clone(&gate);
+        let w = Worker::new(
+            "t",
+            1,
+            move |x: u32, c: &Cancel| {
+                let (m, cv) = &*g;
+                let mut open = m.lock().unwrap();
+                while !*open {
+                    open = cv.wait(open).unwrap();
+                }
+                // A job that can stop early says so with 0.
+                if c.load(Ordering::Relaxed) {
+                    0
+                } else {
+                    x
+                }
+            },
+            Arc::new(|| {}),
+        );
+        w.submit("item:v", 1);
+        let t = Instant::now();
+        while w.is_pending("item:v") && t.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        // The newer job supersedes the running one.
+        w.submit("item:v", 2);
+        {
+            let (m, cv) = &*gate;
+            *m.lock().unwrap() = true;
+            cv.notify_all();
+        }
+        let r = wait_for(&w, 2);
+        assert_eq!(
+            r,
+            vec![("item:v".to_string(), 0), ("item:v".to_string(), 2)],
+            "the first job should have stopped and the second should have run"
+        );
     }
 }

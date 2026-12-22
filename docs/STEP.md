@@ -268,6 +268,56 @@ No cut failed on these models. Section views always take the exact path:
 there is no mesh-based cut. When the worker's time limit runs out the
 view says "section views need the exact path; this model is too large".
 
+### Where the time of a cut goes
+
+Measured with `KDRAFT_SECTION_PROFILE=1` (set the variable and the
+kernel prints the phases; `cargo test -p kdraft-step --features kernel
+--test kernel profile_a_section -- --ignored --nocapture` makes grids of
+16, 48 and 144 parts and cuts them). One machine, the kernel in process,
+optimised test build:
+
+| Phase | 16 parts | 48 | 144 | controller-module (32 parts, 637 edges) |
+|---|---|---|---|---|
+| Kernel module ready (deserialize the compiled wasm) | 237 ms | 243 ms | 252 ms | 258 ms |
+| Model read into the kernel (STEP parse and walk) | 29 ms | 51 ms | 113 ms | 591 ms |
+| Cut and draw | 17 ms | 51 ms | 151 ms | 279 ms |
+| **Whole section call** | **289 ms** | **352 ms** | **524 ms** | **1.14 s** |
+
+Inside "cut and draw", on every one of those models:
+
+| | side test | half space | boolean | validity | cut faces | hidden lines |
+|---|---|---|---|---|---|---|
+| share | 1.4 % | 0.3 % | 34 % | 0.1 % | 0.2 % | **64 %** |
+
+So the arithmetic of the cut is not where the time goes: **the fixed
+cost of starting is**, 74 % of a cut of the demo model, and within the
+cut itself the exact hidden-line pass is twice the booleans. Skipping
+the parts that do not straddle the plane (which the cut already does)
+has taken what there was to take from the booleans.
+
+What follows from it:
+
+- The result is cached on disk and in memory with the plane, the parts
+  and the excluded parts in the key -- **not** the view's place on the
+  sheet, its scale or its colours -- so moving or restyling a section
+  view costs nothing. Only a changed plane, a changed set of parts or a
+  changed model asks for a new cut.
+- A cut is never asked for while the cutting line is being dragged: the
+  plane would change every frame and each cut would be stale before it
+  finished. The picture that is there stays, and one cut is made when
+  the gesture ends.
+- A newer job for the same picture cancels the cut that is running (see
+  "Stopping work that is no longer wanted"), so the kernel is not busy
+  with a plane the user has already left.
+- Still to take: the STEP text is parsed twice per import
+  (`import_step` and `xcaf_import_step`, 169 ms and 185 ms of the demo
+  model's 591 ms), and the shapes of a model come back from BRep about
+  85 times faster than from STEP (2 ms against 169 ms for the demo
+  model, 133 KB), so caching the leaf shapes as BRep would remove most
+  of the per-cut import. The 250 ms of module deserialising is paid once
+  per worker process; a worker that stayed alive between cuts would pay
+  it once in all.
+
 ## Documents
 
 - Model sources: `(source (model (id "m1") (file "case.step") (hash

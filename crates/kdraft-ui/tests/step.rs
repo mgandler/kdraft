@@ -650,3 +650,65 @@ fn shift_squares_the_section_placement_and_locks_the_line_drag() {
         "the drag was not locked: {s2:?} {sec:?}"
     );
 }
+
+/// While the cutting line is being dragged no cut is asked for: the
+/// plane changes every frame and a cut takes about a second on a real
+/// assembly, so the picture that is there stays and one cut is made
+/// when the gesture ends.
+#[test]
+fn no_cut_is_asked_for_while_the_cutting_line_is_dragged() {
+    let dir = tempfile::tempdir().unwrap();
+    let step = dir.path().join("plate.step");
+    std::fs::copy(fixture("plate.step"), &step).unwrap();
+    let mut h = harness(Session::empty().unwrap());
+    h.run_steps(2);
+    h.state_mut().open_at_start(step);
+    wait(&mut h, "document", |a| a.s.doc_path().is_some());
+    h.state_mut().run_named("fit_page");
+    h.run_steps(3);
+    let front = model_views(h.state())[0].clone();
+    let map = h.state().s.models.transform(&front).unwrap();
+    assert!(h.state_mut().cmd(
+        "view.add_section",
+        json!({ "view": front.id.0, "from": [20.0, -1.0], "to": [20.0, 7.0] }),
+    ));
+    let sv = section_view(h.state()).unwrap();
+    let slot = format!("item:{}", sv.id.0);
+    wait(&mut h, "the section's picture", |a| {
+        a.idle() && a.textures.contains_key(&slot)
+    });
+
+    // Drag the cutting line's middle handle, holding the button.
+    h.state_mut()
+        .cmd("select.set", json!({ "ids": [front.id.0] }));
+    h.run_steps(3);
+    let sec = section_view(h.state()).unwrap().section().unwrap();
+    let (la, lb) = sec.line();
+    let c = [(la[0] + lb[0]) / 2.0, (la[1] + lb[1]) / 2.0];
+    let from = screen(h.state(), map.to_sheet(c));
+    h.hover_at(from);
+    h.step();
+    h.drag_at(from);
+    h.run_steps(2);
+    for k in 1..=5 {
+        let to = screen(h.state(), map.to_sheet([c[0] + f64::from(k) * 0.8, c[1]]));
+        h.hover_at(to);
+        h.run_steps(2);
+        assert!(
+            !h.state().rendering(&slot),
+            "a cut was asked for in the middle of the drag"
+        );
+    }
+    let end = screen(h.state(), map.to_sheet([c[0] + 4.0, c[1]]));
+    h.drop_at(end);
+    h.run_steps(3);
+    // Now the cut is made, of where things ended up.
+    wait(&mut h, "the new picture", |a| {
+        a.idle() && a.textures.contains_key(&slot)
+    });
+    let moved = section_view(h.state()).unwrap().section().unwrap();
+    assert!(
+        (moved.from[0] - sec.from[0]).abs() > 1.0,
+        "{moved:?} {sec:?}"
+    );
+}

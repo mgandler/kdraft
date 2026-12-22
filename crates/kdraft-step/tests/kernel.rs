@@ -799,3 +799,105 @@ fn section_timings() {
         }
     }
 }
+
+/// Where the time of a cut goes, and how it grows with the number of
+/// parts. Run by hand:
+///
+/// ```text
+/// KDRAFT_SECTION_PROFILE=1 cargo test -p kdraft-step --features kernel \
+///   --test kernel profile_a_section -- --ignored --nocapture
+/// ```
+///
+/// The models are made here (a grid of boxes and cylinders, half of them
+/// across the plane), so nothing of anybody's own design is needed.
+#[test]
+#[ignore]
+fn profile_a_section() {
+    use occt_wasm::OcctKernel;
+    use std::time::Instant;
+    let t = tempfile::tempdir().unwrap();
+    let s = step(t.path());
+    for n in [16usize, 48, 144] {
+        // An assembly of `n` parts in a grid 40 mm wide; the cutting
+        // plane at x = 20 goes through the middle column.
+        let file = t.path().join(format!("grid-{n}.step"));
+        {
+            let mut k = OcctKernel::new().unwrap();
+            let doc = k.xcaf_new_document().unwrap();
+            let empty = k.make_compound(&[]).unwrap();
+            let root = k.xcaf_add_assembly(doc, empty).unwrap();
+            k.xcaf_set_name(doc, root, "grid").unwrap();
+            let bx = k.make_box(8.0, 8.0, 6.0).unwrap();
+            let cy = k.make_cylinder(3.0, 6.0).unwrap();
+            let cols = 8;
+            for i in 0..n {
+                let (c, r) = (i % cols, i / cols);
+                let shape = if i % 2 == 0 { bx } else { cy };
+                let x = 2.0 + f64::from(u32::try_from(c).unwrap()) * 5.0;
+                let y = f64::from(u32::try_from(r).unwrap()) * 10.0;
+                let h = k
+                    .xcaf_add_component(doc, root, shape, x, y, 0.0, 0.0, 0.0, 0.0)
+                    .unwrap();
+                k.xcaf_set_name(doc, h, &format!("part_{i}")).unwrap();
+            }
+            std::fs::write(&file, k.xcaf_export_step(doc).unwrap()).unwrap();
+        }
+        let t0 = Instant::now();
+        let (m, key) = s.import(&file, &mut |_| {}).unwrap();
+        let import = t0.elapsed();
+        let req = SectionRequest {
+            plane: SectionPlane {
+                origin: [20.0, 0.0, 0.0],
+                normal: [1.0, 0.0, 0.0],
+            },
+            parts: (0..m.parts.len()).collect(),
+            excluded: Vec::new(),
+            fail: Vec::new(),
+        };
+        let t0 = Instant::now();
+        let r = s
+            .section(&file, &key, &req, [0.0, 0.0, 1.0], &mut |_| {})
+            .unwrap();
+        eprintln!(
+            "{n} parts ({} leaves): import {:.0} ms, section {:.0} ms, {} lines, {} cut faces",
+            m.parts.len(),
+            import.as_secs_f64() * 1e3,
+            t0.elapsed().as_secs_f64() * 1e3,
+            r.lines.len(),
+            r.faces.len()
+        );
+    }
+}
+
+/// How long a model takes to come back from BRep instead of STEP (a
+/// possible cache for the per-cut import). Prints; asserts the shapes
+/// are the same count.
+#[test]
+#[ignore]
+fn brep_against_step_import() {
+    use occt_wasm::OcctKernel;
+    use std::time::Instant;
+    let path = fixtures().join("controller-module.step");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let mut k = OcctKernel::new().unwrap();
+    let t = Instant::now();
+    let shape = k.import_step(&text).unwrap();
+    let step_ms = t.elapsed().as_secs_f64() * 1e3;
+    let t = Instant::now();
+    let doc = k.xcaf_import_step(&text).unwrap();
+    let xcaf_ms = t.elapsed().as_secs_f64() * 1e3;
+    let _ = doc;
+    let t = Instant::now();
+    let brep = k.to_brep_binary(shape).unwrap();
+    let to_ms = t.elapsed().as_secs_f64() * 1e3;
+    let t = Instant::now();
+    let back = k.from_brep_binary(&brep).unwrap();
+    let from_ms = t.elapsed().as_secs_f64() * 1e3;
+    let a = k.get_sub_shapes(shape, "solid").unwrap().len();
+    let b = k.get_sub_shapes(back, "solid").unwrap().len();
+    eprintln!(
+        "controller-module: import_step {step_ms:.0} ms, xcaf {xcaf_ms:.0} ms, to_brep {to_ms:.0} ms ({} KB), from_brep {from_ms:.0} ms; {a} solids -> {b}",
+        brep.len() / 1024
+    );
+    assert_eq!(a, b);
+}

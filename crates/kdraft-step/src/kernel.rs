@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use occt_wasm::wasmtime::{Engine, Module, StoreLimitsBuilder};
 use occt_wasm::{CurveGeometry, DocumentHandle, OcctError, OcctKernel, ShapeHandle};
@@ -90,7 +91,9 @@ impl Occt {
         limit_mb: u64,
         progress: &mut dyn FnMut(&str),
     ) -> Result<Occt, StepError> {
+        let t = Instant::now();
         let (_, module) = load_module(cache, progress)?;
+        profile_say(|| format!("kernel module ready in {:.0} ms", ms(t.elapsed())));
         Ok(Occt {
             module,
             limit_mb,
@@ -431,7 +434,9 @@ impl ModelKernel for Occt {
         watch: &mut crate::Watch<'_>,
     ) -> Result<SectionResult, StepError> {
         if self.loaded.as_ref().map(|(f, _)| f.as_str()) != Some(file) {
+            let t = Instant::now();
             self.import(file, data, params, watch.progress)?;
+            profile_say(|| format!("model read into the kernel in {:.0} ms", ms(t.elapsed())));
         }
         let leaves: Vec<(usize, ShapeHandle)> = match &self.loaded {
             Some((_, l)) => req
@@ -579,6 +584,66 @@ fn side_of(k: &mut OcctKernel, s: ShapeHandle, plane: &SectionPlane) -> Result<i
     })
 }
 
+/// Milliseconds of a duration.
+fn ms(d: Duration) -> f64 {
+    d.as_secs_f64() * 1e3
+}
+
+/// Prints a profiling line when `KDRAFT_SECTION_PROFILE` is set.
+fn profile_say(line: impl Fn() -> String) {
+    if std::env::var_os("KDRAFT_SECTION_PROFILE").is_some() {
+        eprintln!("section profile: {}", line());
+    }
+}
+
+/// Where the time of a cut went, printed when `KDRAFT_SECTION_PROFILE`
+/// is set (any value). Timing a phase costs one `Instant::now()` per
+/// kernel call, which is nothing beside the call itself, so it is
+/// always collected and only the printing is behind the variable.
+#[derive(Default)]
+struct CutProfile {
+    parts: usize,
+    /// Parts the plane goes through (the ones that need a boolean).
+    across: usize,
+    side_of: Duration,
+    half_space: Duration,
+    common: Duration,
+    is_valid: Duration,
+    cut_loops: Duration,
+    hlr: Duration,
+}
+
+impl CutProfile {
+    fn report(&self, whole: Duration) {
+        if std::env::var_os("KDRAFT_SECTION_PROFILE").is_none() {
+            return;
+        }
+        let pc = |d: Duration| {
+            if whole.is_zero() {
+                0.0
+            } else {
+                d.as_secs_f64() / whole.as_secs_f64() * 100.0
+            }
+        };
+        eprintln!(
+            "section profile: {} parts, {} across the plane, {:.1} ms in all",
+            self.parts,
+            self.across,
+            ms(whole)
+        );
+        for (what, d) in [
+            ("side_of", self.side_of),
+            ("half_space", self.half_space),
+            ("common", self.common),
+            ("is_valid", self.is_valid),
+            ("cut_loops", self.cut_loops),
+            ("hlr", self.hlr),
+        ] {
+            eprintln!("  {what:11} {:9.1} ms  {:5.1} %", ms(d), pc(d));
+        }
+    }
+}
+
 /// The cut: parts behind the plane (seen along its normal) whole, parts
 /// in front of it left out, parts across it cut (unless excluded, then
 /// whole); the cut faces as closed outlines in the view's drawing plane;
@@ -605,11 +670,19 @@ fn cut_and_draw(
     let mut keep: Vec<ShapeHandle> = Vec::new();
     // The kept half: material on the far side of the plane.
     let mut half: Option<ShapeHandle> = None;
+    let whole = Instant::now();
+    let mut prof = CutProfile {
+        parts: leaves.len(),
+        ..Default::default()
+    };
     for &(i, s) in leaves {
         if cancel() {
             return Ok(SectionResult::default());
         }
-        match side_of(k, s, &plane) {
+        let t = Instant::now();
+        let side = side_of(k, s, &plane);
+        prof.side_of += t.elapsed();
+        match side {
             Ok(-1) => continue,
             Ok(1) => {
                 keep.push(s);
@@ -623,8 +696,11 @@ fn cut_and_draw(
             keep.push(s);
             continue;
         }
+        prof.across += 1;
         if half.is_none() {
+            let t = Instant::now();
             half = Some(half_space(k, &plane)?);
+            prof.half_space += t.elapsed();
         }
         let hs = half.unwrap_or(s);
         let cut = if req.fail.contains(&i) {
@@ -633,10 +709,19 @@ fn cut_and_draw(
                 message: "simulated failure".into(),
             })
         } else {
-            k.common(s, hs)
+            let t = Instant::now();
+            let r = k.common(s, hs);
+            prof.common += t.elapsed();
+            r
+        };
+        let valid = |k: &mut OcctKernel, c, prof: &mut CutProfile| {
+            let t = Instant::now();
+            let v = k.is_valid(c).unwrap_or(false);
+            prof.is_valid += t.elapsed();
+            v
         };
         let cut = match cut {
-            Ok(c) if k.is_valid(c).unwrap_or(false) => Ok(c),
+            Ok(c) if valid(k, c, &mut prof) => Ok(c),
             Ok(_) => Err("the cut is not a valid solid".to_string()),
             Err(OcctError::Operation { operation, message }) => {
                 Err(format!("{operation}: {message}"))
@@ -646,7 +731,9 @@ fn cut_and_draw(
         match cut {
             Ok(c) => {
                 keep.push(c);
+                let t = Instant::now();
                 let loops = cut_loops(k, c, &plane, view, defl)?;
+                prof.cut_loops += t.elapsed();
                 if !loops.is_empty() {
                     out.faces.push(CutFace { part: i, loops });
                 }
@@ -662,7 +749,10 @@ fn cut_and_draw(
     if cancel() {
         return Ok(SectionResult::default());
     }
+    let t = Instant::now();
     out.lines = hlr(k, &keep, view, defl)?;
+    prof.hlr = t.elapsed();
+    prof.report(whole.elapsed());
     Ok(out)
 }
 

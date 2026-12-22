@@ -1802,6 +1802,43 @@ creating the cut midway".
   through once the flag is cleared) and `a_cancelled_raster_job_is_dropped`
   (jobs.rs, including that the thread-local reaches `Step`).
 
+## Section cutting time: measured, and the waiting taken out (2026-12-22)
+
+From the user: "after that you can improve the section cutting time".
+
+- **Measured first** (`KDRAFT_SECTION_PROFILE=1`, new
+  `profile_a_section` test; the table is in `docs/STEP.md`). For the
+  demo model (32 parts, 637 edges) one section call is 1.14 s: 258 ms to
+  deserialise the compiled kernel, 591 ms to parse the STEP text and
+  walk it, 279 ms to cut and draw. Inside the cut: hidden lines 64 %,
+  booleans 34 %, the side test 1.4 %. So **74 % of a cut is the fixed
+  cost of starting**, and the cut arithmetic -- which is what I was
+  asked to look at -- is the smaller half of the smaller quarter.
+- What that changes: nothing in the kernel arithmetic was worth
+  touching. The interactive waiting was, and that is what this does.
+- A cut is no longer asked for while a gesture runs (dragging the
+  cutting line or scrubbing the offset): the plane changes every frame
+  and each cut would be stale before it finished, so the picture that is
+  there stays and one cut is made when the gesture ends.
+- "Latest wins" now holds for work that has started: submitting a newer
+  job for a slot cancels the one running (on top of the cancel flag
+  added for deleted views), so the kernel stops cutting a plane the user
+  has already left instead of blocking the render thread for a second.
+- The result cache was already keyed on the plane, the parts and the
+  excluded parts and not on the view's place or style, so moving or
+  recolouring a section has never asked for a new cut; said so in the
+  docs with the rest.
+- Not done, with numbers, so the next pass can start there: the STEP
+  text is parsed **twice** per import (169 ms + 185 ms of the demo
+  model's 591 ms), and the shapes come back from BRep in 2 ms against
+  169 ms from STEP (133 KB for that model), so a BRep cache of the leaf
+  shapes would take most of the import off every cut; and the 258 ms of
+  module deserialising is paid per worker process, which a worker that
+  stayed alive would pay once in all.
+- Tests: `a_newer_job_cancels_the_one_running` (worker.rs) and
+  `no_cut_is_asked_for_while_the_cutting_line_is_dragged`
+  (`crates/kdraft-ui/tests/step.rs`, which fails without the hold).
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and

@@ -424,6 +424,17 @@ pub fn install_fonts(ctx: &egui::Context) {
     ctx.set_fonts(f);
 }
 
+/// Whether a raster job is a section view's picture (the one that costs
+/// a kernel cut).
+fn is_section(what: &RasterWhat) -> bool {
+    match what {
+        RasterWhat::Item { item } => {
+            matches!(&**item, kdraft_doc::Item::View(v) if v.section().is_some())
+        }
+        _ => false,
+    }
+}
+
 fn waker(ctx: &egui::Context) -> Arc<dyn Fn() + Send + Sync> {
     let c = ctx.clone();
     Arc::new(move || c.request_repaint())
@@ -1444,6 +1455,15 @@ impl App {
         if !stale || self.render.is_pending(slot) || self.hold_renders {
             return;
         }
+        // A section view is cut by the STEP kernel, which takes about a
+        // second on a real assembly. While the pointer is still moving
+        // the plane changes every frame, so every cut would be stale
+        // before it finished: the picture that is there stays until the
+        // gesture ends, and the cut is made once, of where things ended
+        // up.
+        if self.gesture_running() && is_section(&what) {
+            return;
+        }
         self.render.submit(
             slot,
             RasterJob {
@@ -1457,6 +1477,12 @@ impl App {
                 max_side: self.max_texture_side,
             },
         );
+    }
+
+    /// Whether the user is in the middle of a gesture (dragging an item
+    /// or a handle, or scrubbing a field in the inspector).
+    pub(crate) fn gesture_running(&self) -> bool {
+        self.s.in_gesture() || self.drag.in_gesture() || self.edit_drag.is_some()
     }
 
     pub fn note_zoom_change(&mut self) {
@@ -1686,6 +1712,11 @@ impl App {
 
     /// No background work pending and the zoom settled (headless
     /// screenshots wait for this).
+    /// Whether a picture of `slot` is waiting or being made.
+    pub fn rendering(&self, slot: &str) -> bool {
+        self.render.is_pending(slot) || self.render.is_running(slot)
+    }
+
     pub fn idle(&self) -> bool {
         self.render.busy() + self.io.busy() + self.cli.busy() == 0
             && self.zoom_settled()
