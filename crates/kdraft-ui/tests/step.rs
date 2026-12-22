@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 use kdraft_doc::{Anchor, Item, ViewKind};
 use kdraft_engine::Session;
@@ -282,6 +282,23 @@ fn section_tool_inspector_and_cutting_line_handles() {
     h.run_steps(3);
     h.get_by_label("Section");
     h.get_by_label("Parts not cut");
+    // The cutting line's colour: a swatch, and "Document" is dead until
+    // the section has a colour of its own.
+    h.get_by_label("Cutting line colour");
+    assert!(h.get_by_label("Document").accesskit_node().is_disabled());
+    let svid = section_view(h.state()).unwrap().id.0;
+    h.state_mut().cmd(
+        "view.set_section",
+        json!({ "ids": [svid], "color": "#C62828" }),
+    );
+    h.run_steps(3);
+    assert!(!h.get_by_label("Document").accesskit_node().is_disabled());
+    h.get_by_label("Document").click();
+    h.run_steps(3);
+    assert_eq!(
+        section_view(h.state()).unwrap().section().unwrap().color,
+        None
+    );
     h.get_by_label("Flip side").click();
     h.run_steps(3);
     assert!(section_view(h.state()).unwrap().section().unwrap().flip);

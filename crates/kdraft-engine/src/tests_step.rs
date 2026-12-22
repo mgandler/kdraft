@@ -561,3 +561,140 @@ fn a_model_view_turns_mirrors_and_looks_from_below() {
         .is_err());
     s.undo().unwrap();
 }
+
+/// The cutting-line mark can be recoloured to pick it out: a default in
+/// the document's styles and an override on one section view, both
+/// covering the whole mark (line, wide ends, arrows and letters).
+/// Reported by the user: "allow recoloring the section line to highlight
+/// it".
+#[test]
+fn a_cutting_line_can_be_recoloured() {
+    use kdraft_render::dl::{Color, Item as DlItem};
+    let t = tempfile::tempdir().unwrap();
+    let step = t.path().join("plate.step");
+    std::fs::copy(fixture("plate.step"), &step).unwrap();
+    let mut s =
+        Session::new_for_model(&step, Some(&t.path().join("p.kdraft")), &Default::default())
+            .unwrap();
+    let r = Registry::new();
+    let front = model_views(&s)[0].clone();
+    let o = r
+        .execute(
+            &mut s,
+            "view.add_section",
+            json!({ "view": front.id.0, "from": [20.0, -1.0], "to": [20.0, 7.0] }),
+        )
+        .unwrap();
+    let sid = o.created[0].clone();
+
+    /// The colours of the cutting-line mark drawn on the parent: the
+    /// dashed line, the arrow heads and the letters.
+    fn mark_colors(s: &mut Session, parent: &kdraft_doc::View) -> Vec<Color> {
+        let (inputs, _) = crate::pipeline::RenderInputs::from_session(s, None).unwrap();
+        let (items, _) = inputs.render_item(&Item::View(parent.clone()));
+        let mut out = Vec::new();
+        for i in &items {
+            match i {
+                DlItem::Path(p) => {
+                    if let Some(st) = &p.stroke {
+                        if st.dash.is_some() || st.width > 0.6 {
+                            out.push(st.color);
+                        }
+                    }
+                    if p.stroke.is_none() {
+                        if let Some(f) = &p.fill {
+                            out.push(f.color);
+                        }
+                    }
+                }
+                DlItem::Text(x) if x.text == "A" => out.push(x.color),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    let black = mark_colors(&mut s, &front);
+    assert!(black.len() >= 7, "{black:?}");
+    assert!(black.iter().all(|c| *c == Color::BLACK), "{black:?}");
+
+    // The document's default: every mark follows it.
+    let green = Color::rgb(0x2E, 0x7D, 0x32);
+    r.execute(
+        &mut s,
+        "document.set_section_color",
+        json!({ "color": "#2E7D32" }),
+    )
+    .unwrap();
+    let cs = mark_colors(&mut s, &front);
+    assert!(cs.iter().all(|c| *c == green), "{cs:?}");
+    assert_eq!(cs.len(), black.len());
+    // The model's own lines stay black.
+    let (inputs, _) = crate::pipeline::RenderInputs::from_session(&mut s, None).unwrap();
+    let (items, _) = inputs.render_item(&Item::View(front.clone()));
+    assert!(
+        items.iter().any(|i| matches!(i, DlItem::Path(p)
+            if p.stroke.as_ref().is_some_and(|st| st.color == Color::BLACK && st.dash.is_none()))),
+        "the view's own lines should stay black"
+    );
+
+    // One section's own colour wins over the document's.
+    let red = Color::rgb(0xC6, 0x28, 0x28);
+    r.execute(
+        &mut s,
+        "view.set_section",
+        json!({ "ids": [sid], "color": "#C62828" }),
+    )
+    .unwrap();
+    let cs = mark_colors(&mut s, &front);
+    assert!(cs.iter().all(|c| *c == red), "{cs:?}");
+
+    // It is in the file and comes back.
+    let text = s.doc().to_text().unwrap();
+    assert!(
+        text.contains("#C62828") && text.contains("#2E7D32"),
+        "{text}"
+    );
+    let back = kdraft_doc::Document::parse(&text).unwrap();
+    assert_eq!(back.styles.section_color.to_string(), "#2E7D32");
+    let sec = back
+        .pages
+        .iter()
+        .flat_map(|p| p.views())
+        .find_map(|v| v.section())
+        .unwrap();
+    assert_eq!(sec.color.map(|c| c.to_string()).as_deref(), Some("#C62828"));
+    assert_eq!(back.to_text().unwrap(), text);
+
+    // Undo gives the document's colour back, and null does too.
+    assert!(s.undo().is_some());
+    let cs = mark_colors(&mut s, &front);
+    assert!(cs.iter().all(|c| *c == green), "{cs:?}");
+    r.execute(
+        &mut s,
+        "view.set_section",
+        json!({ "ids": [sid], "color": "#C62828" }),
+    )
+    .unwrap();
+    r.execute(
+        &mut s,
+        "view.set_section",
+        json!({ "ids": [sid], "color": null }),
+    )
+    .unwrap();
+    let cs = mark_colors(&mut s, &front);
+    assert!(cs.iter().all(|c| *c == green), "{cs:?}");
+    // A colour that is not one is refused, and nothing changes.
+    assert!(r
+        .execute(
+            &mut s,
+            "view.set_section",
+            json!({ "ids": [sid], "color": "bright red" }),
+        )
+        .is_err());
+    // Back to black through the document command with no colour.
+    r.execute(&mut s, "document.set_section_color", json!({}))
+        .unwrap();
+    let cs = mark_colors(&mut s, &front);
+    assert!(cs.iter().all(|c| *c == Color::BLACK), "{cs:?}");
+}

@@ -30,6 +30,10 @@ const SWATCH: f32 = 18.0;
 pub enum Target {
     Items,
     Category(StyleKind),
+    /// The cutting-line colour of the selected section views.
+    Section,
+    /// The document's default cutting-line colour.
+    SectionDefault,
 }
 
 impl Target {
@@ -37,6 +41,8 @@ impl Target {
         match self {
             Target::Items => "item.set_style",
             Target::Category(_) => "document.set_styles",
+            Target::Section => "view.set_section",
+            Target::SectionDefault => "document.set_section_color",
         }
     }
 
@@ -91,6 +97,7 @@ fn label(key: &str) -> &'static str {
         "decimals" => "Decimals",
         "header_fill" => "Header fill",
         "shape" => "Shape",
+        "color" => "Cutting line",
         _ => "Style",
     }
 }
@@ -352,7 +359,7 @@ impl App {
     }
 
     /// Swatch, hex text and the picker popup for a colour attribute.
-    fn color_row(
+    pub(crate) fn color_row(
         &mut self,
         ui: &mut egui::Ui,
         id: (&str, &str),

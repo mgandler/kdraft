@@ -85,7 +85,7 @@ pub(crate) fn register(r: &mut Registry) {
             "view.set_section",
             "Section options",
             CommandKind::Edit,
-            "Changes section views: the cutting line, its offset along the viewing direction (mm), flip, letter, the parts not cut (node paths; empty list: all are cut), the hatch spacing (mm on paper).",
+            "Changes section views: the cutting line, its offset along the viewing direction (mm), flip, letter, the parts not cut (node paths; empty list: all are cut), the hatch spacing (mm on paper), the colour of the cutting-line mark (null: the document's).",
             vec![
                 opt("ids", T::IdList, "section views (default: the selection)"),
                 opt("from", T::Point, "start of the cutting line"),
@@ -95,10 +95,44 @@ pub(crate) fn register(r: &mut Registry) {
                 opt("letter", T::String, "letter"),
                 opt("exclude", T::StringList, "node paths drawn whole"),
                 opt("hatch", T::Number, "hatch spacing, mm"),
+                opt(
+                    "color",
+                    T::String,
+                    "colour of the cutting-line mark, #RRGGBB (null: the document's)",
+                ),
             ],
         ),
         set_section,
     );
+    r.add(
+        spec(
+            "document.set_section_color",
+            "Set cutting line colour",
+            CommandKind::Edit,
+            "Sets the colour of every cutting-line mark that has no colour of its own (line, ends, arrows and letters). Null or omitted: black, as ISO 128-44 draws them.",
+            vec![opt(
+                "color",
+                T::String,
+                "colour, #RRGGBB (null or omitted: black)",
+            )],
+        ),
+        document_set_section_color,
+    );
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SectionColorArgs {
+    #[serde(default, deserialize_with = "crate::commands_style::some")]
+    color: Option<serde_json::Value>,
+}
+
+fn document_set_section_color(s: &mut Session, a: SectionColorArgs) -> R<Outcome> {
+    let c = crate::commands_style::color_opt(a.color.as_ref())?
+        .flatten()
+        .unwrap_or(kdraft_doc::style::Rgba::BLACK);
+    s.doc_mut().styles.section_color = c;
+    Ok(Outcome::default())
 }
 
 #[derive(Deserialize)]
@@ -328,6 +362,9 @@ struct SetSectionArgs {
     letter: Option<String>,
     exclude: Option<Vec<String>>,
     hatch: Option<f64>,
+    /// `Some(None)`: explicit null, back to the document's colour.
+    #[serde(default, deserialize_with = "crate::commands_style::some")]
+    color: Option<serde_json::Value>,
 }
 
 fn set_section(s: &mut Session, a: SetSectionArgs) -> R<Outcome> {
@@ -344,6 +381,7 @@ fn set_section(s: &mut Session, a: SetSectionArgs) -> R<Outcome> {
     }
     let from = a.from.map(|p| finite2(p, "from")).transpose()?;
     let to = a.to.map(|p| finite2(p, "to")).transpose()?;
+    let color = crate::commands_style::color_opt(a.color.as_ref())?;
     let (pi, ids) = ids_arg(s, a.ids.clone())?;
     let mut changed = Vec::new();
     for id in &ids {
@@ -378,6 +416,9 @@ fn set_section(s: &mut Session, a: SetSectionArgs) -> R<Outcome> {
         }
         if let Some(h) = a.hatch {
             sec.hatch = h;
+        }
+        if let Some(c) = color {
+            sec.color = c;
         }
         v.set_section(&sec);
         changed.push(id.clone());

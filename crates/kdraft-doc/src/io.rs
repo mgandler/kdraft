@@ -426,6 +426,9 @@ pub(crate) fn to_value(doc: &Document) -> R<Value> {
     if st.strict_callout_numbering {
         styles.push(node("strict_callout_numbering", vec![Value::sym("yes")]));
     }
+    if st.section_color != crate::style::Rgba::BLACK {
+        styles.push(str_node("section_color", &st.section_color.to_string()));
+    }
     styles.extend(st.extra.iter().cloned());
     o.push(node("styles", styles));
     push_opt_str(&mut o, "sheet", &doc.sheet);
@@ -1271,6 +1274,7 @@ pub(crate) fn parse(text: &str) -> R<Document> {
                         "callout_numbering",
                         "strict_callout_numbering",
                         crate::palette::LAYER_PALETTE,
+                        "section_color",
                     ],
                     |h, f| {
                         match h {
@@ -1285,6 +1289,11 @@ pub(crate) fn parse(text: &str) -> R<Document> {
                             }
                             "strict_callout_numbering" => {
                                 st.strict_callout_numbering = s1(f)? == "yes"
+                            }
+                            "section_color" => {
+                                if let Some(c) = crate::style::Rgba::parse(&s1(f)?) {
+                                    st.section_color = c;
+                                }
                             }
                             crate::style::APPEARANCE => {
                                 st.appearance = crate::style::StyleSet::from_value(&f.to_value())

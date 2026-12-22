@@ -89,8 +89,8 @@ pub fn item_key(item: &Item, doc: &Document, inputs_gen: &Key) -> Key {
                 .filter(|sec| sec.parent == v.id.0)
                 .map(|sec| {
                     format!(
-                        "{:?} {:?} {} {} {}",
-                        sec.from, sec.to, sec.letter, sec.flip, sec.offset
+                        "{:?} {:?} {} {} {} {:?}",
+                        sec.from, sec.to, sec.letter, sec.flip, sec.offset, sec.color
                     )
                 })
                 .collect();
@@ -799,6 +799,19 @@ mod tests {
         moved.set_section(&sec);
         *d.pages[0].items.last_mut().unwrap() = Item::View(moved);
         assert_ne!(item_key(&p, &d, &g), cut, "the plane was moved");
+        // Recoloured: the parent draws the mark, so its picture changes.
+        let mut red = section.clone();
+        let mut sec = red.section().unwrap();
+        sec.color = Some(kdraft_doc::style::Rgba::rgb(0xC6, 0x28, 0x28));
+        red.set_section(&sec);
+        *d.pages[0].items.last_mut().unwrap() = Item::View(red);
+        assert_ne!(item_key(&p, &d, &g), cut, "the mark was recoloured");
+        // The document's default colour too (it is part of the styles).
+        *d.pages[0].items.last_mut().unwrap() = Item::View(section.clone());
+        assert_eq!(item_key(&p, &d, &g), cut);
+        d.styles.section_color = kdraft_doc::style::Rgba::rgb(0x2E, 0x7D, 0x32);
+        assert_ne!(item_key(&p, &d, &g), cut, "the document colour changed");
+        d.styles.section_color = kdraft_doc::style::Rgba::BLACK;
         // The section view moved on the sheet or restyled: not the parent's business.
         let mut placed = section.clone();
         placed.at.x += 30.0;

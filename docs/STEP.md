@@ -195,16 +195,28 @@ that a bigger one hides. It belongs to a parent model view:
   kept side. The parent shows the cutting line: a thin long-dash dotted
   line, wide at both ends, arrows in the viewing direction and the letter
   at both ends. Screen, PDF, SVG and PNG draw the same display list.
+- Colour of the mark: black by default, as ISO 128-44 draws it in the
+  drawing's ink, and a colour is a highlight rather than the normal case.
+  `document.set_section_color` sets one for the whole document and
+  `view.set_section --color` for one section, which wins; `null` on
+  either goes back. **The colour covers the whole mark** -- line, wide
+  ends, arrows and letters -- because a black arrow or letter beside a
+  coloured line reads as a fault, not as a choice. It touches nothing
+  else: the parent's own lines stay in its own ink, and a layer palette
+  does not come into it, since a palette colours board layers and a
+  model view has none; neither overrides the other.
 - Commands: `view.add_section` (parent, from, to, letter, flip, at) and
   `view.set_section` (cutting line, offset, flip, letter, parts not cut,
-  hatch spacing); see `kdraft cmd list`. Removing the parent removes its
+  hatch spacing, colour); see `kdraft cmd list`. Removing the parent removes its
   sections; duplicating a view does not copy its sections. A section
   whose parent is missing (hand-edited file) is reported by `kdraft
   check` (`section-parent`).
 - In the file: the section view is a model view with orientation
   `section` and `(section (parent "id") (from x y) (to x y) (letter "A")
-  (flip yes) (offset d) (exclude "path" ...) (hatch 2.5))`; files without
-  sections read as before.
+  (flip yes) (offset d) (exclude "path" ...) (hatch 2.5) (color
+  "#C62828"))`, and the document's default is `(styles ... (section_color
+  "#2E7D32"))`, written only when it is not black; files without sections
+  or colours read as before.
 
 Measured (one section through the middle of the model along x, kernel in
 process, optimised test build, one machine; the editor and exports run it

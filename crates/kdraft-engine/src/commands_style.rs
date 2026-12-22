@@ -376,6 +376,21 @@ pub(crate) fn some<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Json
     Json::deserialize(d).map(Some)
 }
 
+/// A nullable colour argument: `None` when omitted, `Some(None)` for an
+/// explicit null, `Some(Some(c))` for a colour.
+pub(crate) fn color_opt(v: Option<&Json>) -> R<Option<Option<kdraft_doc::style::Rgba>>> {
+    match v {
+        None => Ok(None),
+        Some(Json::Null) => Ok(Some(None)),
+        Some(Json::String(c)) => Ok(Some(Some(kdraft_doc::style::Rgba::parse(c).ok_or_else(
+            || EngineError::invalid(format!("{c:?} is not a colour (#RRGGBB or #RRGGBBAA)")),
+        )?))),
+        Some(o) => Err(EngineError::invalid(format!(
+            "color must be a string or null, got {o}"
+        ))),
+    }
+}
+
 /// Argument structs with one field per style attribute; `None` when
 /// omitted, `Some(null)` for an explicit null.
 macro_rules! style_args {

@@ -303,6 +303,10 @@ pub struct Section {
     pub exclude: Vec<String>,
     /// Hatch spacing on paper, mm.
     pub hatch: f64,
+    /// Colour of this section's cutting-line mark on the parent view
+    /// (line, ends, arrows and letters together); `None`: the
+    /// document's `section_color`.
+    pub color: Option<crate::style::Rgba>,
     pub extra: Vec<Value>,
 }
 
@@ -317,6 +321,7 @@ impl Default for Section {
             letter: "A".into(),
             flip: false,
             offset: 0.0,
+            color: None,
             exclude: Vec::new(),
             hatch: HATCH_DEFAULT,
             extra: Vec::new(),
@@ -371,6 +376,13 @@ impl Section {
                     }
                     _ => false,
                 },
+                (Some("color"), Some(t)) => match crate::style::Rgba::parse(t) {
+                    Some(c) => {
+                        s.color = Some(c);
+                        true
+                    }
+                    None => false,
+                },
                 _ => false,
             };
             if !ok {
@@ -402,6 +414,12 @@ impl Section {
         }
         if self.hatch != HATCH_DEFAULT {
             o.push(Value::list([Value::sym("hatch"), num(self.hatch)]));
+        }
+        if let Some(c) = self.color {
+            o.push(Value::list([
+                Value::sym("color"),
+                Value::str(c.to_string()),
+            ]));
         }
         o.extend(self.extra.iter().cloned());
         Value::list(o)
@@ -521,9 +539,19 @@ mod tests {
             offset: 0.75,
             exclude: vec!["asm/screw_1".into()],
             hatch: 3.0,
+            color: Some(crate::style::Rgba::rgb(0xC6, 0x28, 0x28)),
             extra: Vec::new(),
         };
         assert_eq!(Section::from_value(&s.to_value()), s);
+        // A colour that is not one is kept as an unknown node, not lost.
+        let odd = Value::list([
+            Value::sym(SECTION),
+            Value::list([Value::sym("parent"), Value::str("v1")]),
+            Value::list([Value::sym("color"), Value::str("bright red")]),
+        ]);
+        let r = Section::from_value(&odd);
+        assert_eq!(r.color, None);
+        assert_eq!(r.extra.len(), 1);
         let d = Section {
             parent: "v".into(),
             ..Default::default()

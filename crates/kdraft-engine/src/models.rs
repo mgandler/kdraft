@@ -99,11 +99,24 @@ pub struct ResolvedSection {
     /// and the viewing direction there.
     pub line: ([f64; 2], [f64; 2]),
     pub normal2: [f64; 2],
+    /// The section's own cutting-line colour; `None` follows the
+    /// document. Appearance only: it is left out of [`same_cut`].
+    pub color: Option<kdraft_doc::style::Rgba>,
 }
 
 impl ResolvedSection {
     pub fn proj(&self) -> Proj {
         kdraft_step::project::section_view(&self.plane, self.up)
+    }
+
+    /// Whether two resolutions cut the same: everything but the colour
+    /// of the mark, which changes no geometry and must not refit a crop
+    /// or ask for a new cut.
+    pub fn same_cut(&self, o: &ResolvedSection) -> bool {
+        ResolvedSection {
+            color: o.color,
+            ..self.clone()
+        } == *o
     }
 }
 
@@ -161,6 +174,7 @@ pub fn resolve_section(
         hatch: sec.hatch,
         line: (a, b),
         normal2: n2,
+        color: sec.color,
     }
 }
 
@@ -218,7 +232,7 @@ impl ModelSet {
         let mut changed = Vec::new();
         if let Ok(mut g) = self.sections.write() {
             for (id, r) in &map {
-                if g.get(id) != Some(r) {
+                if !g.get(id).is_some_and(|p| p.same_cut(r)) {
                     changed.push(kdraft_doc::Id(id.clone()));
                 }
             }
@@ -775,8 +789,11 @@ fn cutting_lines(
 ) -> (Vec<Item>, Option<BBox>) {
     let mut out = Vec::new();
     let mut pts: Vec<Point> = Vec::new();
-    let ink = Color::BLACK;
     for sec in set.sections_of(v) {
+        // The whole mark takes the colour: line, wide ends, arrows and
+        // letters. A model view has no layers, so no layer palette
+        // touches it.
+        let ink = kdraft_render::graphic::color(sec.color.unwrap_or(styles.section_color), 100.0);
         let (a, b) = (map.to_sheet(sec.line.0), map.to_sheet(sec.line.1));
         let len = a.dist(b);
         if len < 1e-6 {
@@ -826,13 +843,19 @@ fn cutting_lines(
                 Point::new(at.x - h, at.y - h),
                 Point::new(at.x + h, at.y + h),
             ]);
-            out.push(kdraft_render::page::text(
+            let mut letter = kdraft_render::page::text(
                 &sec.letter,
                 at,
                 styles.text_height * 1.4,
                 HAlign::Center,
                 VAlign::Center,
-            ));
+            );
+            // The letters belong to the mark, so they take its colour
+            // too: a black letter beside a coloured line reads as a bug.
+            if let Item::Text(t) = &mut letter {
+                t.color = ink;
+            }
+            out.push(letter);
         }
     }
     (out, BBox::from_points(pts))

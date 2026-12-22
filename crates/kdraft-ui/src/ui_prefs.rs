@@ -568,6 +568,21 @@ impl App {
             ui,
             "Colours of views without their own; stored in the document. Fabrication and drill views stay black.",
         );
+        let sc = self.s.doc().styles.section_color;
+        w::row(ui, "Cutting lines", |ui| {
+            self.color_row(
+                ui,
+                ("doc", "section-color"),
+                crate::ui_style::Target::SectionDefault,
+                "color",
+                Some(sc),
+                false,
+            );
+        });
+        note(
+            ui,
+            "Colour of every cutting-line mark without one of its own; black is the drawing standard.",
+        );
     }
 
     fn prefs_palettes(&mut self, ui: &mut egui::Ui) {

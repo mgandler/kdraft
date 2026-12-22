@@ -1022,6 +1022,30 @@ impl App {
                 );
             });
             ui.horizontal(|ui| {
+                // The whole cutting-line mark (line, ends, arrows and
+                // letters) takes this colour; the document's when the
+                // section has none of its own.
+                Self::label_row(ui, "Cutting line");
+                let doc = self.s.doc().styles.section_color;
+                self.color_row(
+                    ui,
+                    ("section", &id),
+                    crate::ui_style::Target::Section,
+                    "color",
+                    Some(sec.color.unwrap_or(doc)),
+                    false,
+                );
+                if w::button(ui, None, "Document", false, sec.color.is_some())
+                    .on_hover_text("Follow the document's cutting line colour")
+                    .clicked()
+                {
+                    self.cmd(
+                        "view.set_section",
+                        json!({ "ids": [id], "color": serde_json::Value::Null }),
+                    );
+                }
+            });
+            ui.horizontal(|ui| {
                 Self::label_row(ui, "Hatch spacing");
                 self.num(
                     ui,

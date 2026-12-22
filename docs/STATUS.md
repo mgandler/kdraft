@@ -1729,6 +1729,41 @@ arrow cannot be locked by pressing shift".
   pointer is 40 mm below it, the section lands level with the view it
   cuts, and the cutting line dragged with Shift moves sideways only.
 
+## A cutting line can be recoloured (2026-12-22)
+
+From the user: "allow recoloring the section line to highlight it".
+
+- There was no hook at all: `cutting_lines` had `let ink =
+  Color::BLACK`, and nothing in the styles mentioned sections.
+- Now two levels, as the rest of kdraft styles: `styles.section_color`
+  in the document (default black, written only when it is not) and
+  `(color "#RRGGBB")` on one section, which wins. Commands
+  `document.set_section_color` and `view.set_section --color` (null on
+  either goes back), inspector rows in the Section group ("Cutting
+  line", with a "Document" button) and in the page inspector ("Cutting
+  lines"), both through the usual colour popup, so undo, the recent
+  colours and the live preview come for free.
+- **The colour covers the whole mark**: line, wide ends, arrows and
+  letters. A black letter beside a coloured line reads as a fault. The
+  letters needed `page::text` to be given a colour -- they were black by
+  construction.
+- Layer palettes do not come into it: a palette colours board layers,
+  and a model view has none, so nothing overrides the cutting line's
+  colour and it overrides nothing. Said so in `docs/STEP.md`.
+- The colour is appearance only. `ResolvedSection` carries it, but
+  `refresh_sections` compares with `same_cut`, which ignores it, so
+  recolouring refits no crop and asks for no new cut; `item_key` does
+  include it (and the document styles), so the parent's picture is drawn
+  again -- the parent, not the section, draws the mark.
+- Tests: `a_cutting_line_can_be_recoloured` in
+  `crates/kdraft-engine/src/tests_step.rs` (black by default, document
+  colour, per-section override, null, undo, a refused colour, round trip
+  through the file), the key test in `jobs.rs` extended with both
+  levels, and the inspector row in the editor kittest.
+- Checked by eye at `/home/claude/kdraft-samples/section-color/`:
+  black, the document's green and one section's red, with the view's own
+  lines black throughout.
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and

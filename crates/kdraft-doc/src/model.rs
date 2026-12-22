@@ -125,6 +125,10 @@ pub struct Styles {
     /// The document's default layer palette, resolved (`None`: the older
     /// `layer_preset`, else black).
     pub layer_palette: Option<crate::palette::Palette>,
+    /// Colour of every cutting-line mark that has no colour of its own.
+    /// Black by default: ISO 128-44 draws them in the drawing's ink, and
+    /// a colour is a highlight, not the normal case.
+    pub section_color: crate::style::Rgba,
     pub extra: Vec<Value>,
 }
 
@@ -142,6 +146,7 @@ impl Default for Styles {
             callouts_per_document: false,
             strict_callout_numbering: false,
             layer_palette: None,
+            section_color: crate::style::Rgba::BLACK,
             extra: Vec::new(),
         }
     }

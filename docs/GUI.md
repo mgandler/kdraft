@@ -78,7 +78,12 @@ model (marked "NATIVE PREVIEW").
   without releasing, and letting Shift go frees the move again. A
   dimension's offset is not locked: it already follows the kind of
   dimension it is, and neither is an ordinate's leader, which reads its
-  axis from the direction the pointer went. Floating tool bar at the bottom: Select, Hand, then groups with a
+  axis from the direction the pointer went.
+- A **section view's inspector** has a "Cutting line" colour beside the
+  letter and the plane offset: it colours the whole mark that view draws
+  on its parent (line, ends, arrows, letters), and "Document" puts it
+  back to the document's colour, which the page inspector sets under
+  "Cutting lines". Black is the default. Floating tool bar at the bottom: Select, Hand, then groups with a
   caret for the variants (views, tables, dimensions, callout/notes/text,
   line/rectangle), snap and grid toggles.
 - **Right**: inspector. Header with the selection's name and the zoom
