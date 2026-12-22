@@ -1680,6 +1680,55 @@ horizontal or vertical lines by holding shift key."
   a line drawn horizontally while the pointer is 20 px above the first
   point.
 
+## Shift reaches the section tool too (2026-12-22)
+
+From the user, on the Shift lock: "positioning a section view, the
+arrow cannot be locked by pressing shift".
+
+- The gap: the section tool takes three clicks, and `Tool::line_anchor`
+  gave an anchor only while the cutting line was being drawn
+  (`poly.len() == 1`). At the third click -- the arrow that says which
+  side the section is seen from and where the view lands -- it returned
+  `None`, so `constrained` handed the point straight back and Shift did
+  nothing, with nothing in the status bar to say so.
+- The rule chosen, in one sentence: **with Shift the third click puts
+  the section on the perpendicular through the middle of the cutting
+  line** (`tools::constrain_square`), so the arrow is square to the cut
+  and the section view lines up with it, as a drawing is usually laid
+  out; the side it is seen from is still the side the pointer is on.
+  Plain horizontal/vertical was the alternative and is the weaker one:
+  a section is seen at a right angle to its cut by definition, and for
+  a slanted cut an axis lock would square nothing. For a cut at any
+  angle the anchor is the middle of the cut and the direction is its
+  normal, so the rule needs no special case.
+- The whole cutting line, dragged by its middle handle
+  (`HandleKind::SectionLine`), now locks to one axis of the sheet with
+  Shift, as a dragged item does. Its ends already did
+  (`constrain_line`). Sheet axes, not the drawing plane's, because the
+  user is aiming with the pointer.
+- The hint says it at every stage now (the section hint was one string
+  for all three clicks), and the status bar reports "square to the
+  cutting line (Shift)" while the lock holds. `Tool::locked_axis` became
+  `Tool::lock_label`, since not every lock is an axis.
+- Audit of the other multi-click placements for the same hole: the
+  **radius/diameter leader** had it too (`Stage::One` to the second
+  click) and now locks to horizontal or vertical. Left alone on
+  purpose: a linear dimension's offset (its kind already decides),
+  an ordinate's leader (the pointer direction chooses which coordinate
+  is measured, so a lock would fight the choice), a rectangle (sides
+  are axis-parallel already), a circle (no direction) and the
+  single-click placements (view, table, notes, text, image).
+- Tests: `shift_squares_the_section_and_its_placement` and
+  `a_slanted_cut_places_along_its_normal` in `tools.rs`, and
+  `shift_squares_the_section_placement_and_locks_the_line_drag` in
+  `crates/kdraft-ui/tests/step.rs`, which places a section with Shift on
+  `fixtures/step/plate.step` and drags the cutting line; it fails with
+  either fix removed.
+- Checked by eye at `/home/claude/kdraft-samples/shift-lock-section/`:
+  the arrow stays horizontal from the middle of a vertical cut while the
+  pointer is 40 mm below it, the section lands level with the view it
+  cuts, and the cutting line dragged with Shift moves sideways only.
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and

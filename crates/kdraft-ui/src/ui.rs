@@ -463,9 +463,13 @@ impl App {
                         .color(t.accent_text),
                 );
             }
-            if let Some(a) = self.axis_lock.or_else(|| self.tool.locked_axis()) {
+            if let Some(a) = self
+                .axis_lock
+                .map(|a| a.label())
+                .or_else(|| self.tool.lock_label())
+            {
                 ui.label(
-                    egui::RichText::new(a.label())
+                    egui::RichText::new(a)
                         .font(text::small())
                         .color(t.accent_text),
                 );

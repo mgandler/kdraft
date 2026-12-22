@@ -198,6 +198,14 @@ impl App {
                 Some((from, to))
             }
             HandleKind::SectionLine => {
+                // The whole cutting line moves; Shift locks the move to
+                // one axis of the sheet, as it does for a dragged item.
+                let raw = if self.shift_held {
+                    let d = raw - start;
+                    start + crate::drag::Axis::of(d).lock(d)
+                } else {
+                    raw
+                };
                 let (p0, p1) = (plane(start), plane(raw));
                 let d = [p1[0] - p0[0], p1[1] - p0[1]];
                 Some((
@@ -397,6 +405,9 @@ impl App {
                 }
             }
             (Item::View(sv), k @ (HandleKind::SectionEnd(_) | HandleKind::SectionLine)) => {
+                // The status bar says which axis a locked move holds to.
+                self.axis_lock = (shift && k == HandleKind::SectionLine)
+                    .then(|| crate::drag::Axis::of(raw - e.handle.at));
                 let Some((from, to)) = self.dragged_section_line(sv, k, e.handle.at, raw) else {
                     return;
                 };

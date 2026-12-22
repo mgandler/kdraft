@@ -238,6 +238,24 @@ pub fn constrain_line(a: Point, p: Point, force: bool) -> Point {
     }
 }
 
+/// Where a section is seen from, with Shift held: `p` pulled onto the
+/// line through the middle of the cutting line `a`-`b` at a right angle
+/// to it. The arrow is then square to the cut and the section view lines
+/// up with it, as a drawing is usually laid out; which side of the cut
+/// the section is seen from is still the side `p` is on.
+pub fn constrain_square(a: Point, b: Point, p: Point) -> Point {
+    let d = b - a;
+    let l = (d.x * d.x + d.y * d.y).sqrt();
+    if l < 1e-9 {
+        return p;
+    }
+    // Unit normal of the cutting line, and the middle of it.
+    let n = Point::new(-d.y / l, d.x / l);
+    let m = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+    let t = (p.x - m.x) * n.x + (p.y - m.y) * n.y;
+    Point::new(m.x + n.x * t, m.y + n.y * t)
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum Stage {
     #[default]
@@ -337,10 +355,12 @@ impl Tool {
     }
 
     /// The point the line being drawn runs from, when the tool is
-    /// drawing one. A rectangle, a circle and a dimension have no such
-    /// line: a rectangle's sides are horizontal and vertical already, a
-    /// circle has no direction, and a dimension's offset follows the
-    /// kind of dimension it is.
+    /// drawing one. A rectangle, a circle, a linear dimension and an
+    /// ordinate have no such line: a rectangle's sides are horizontal
+    /// and vertical already, a circle has no direction, a linear
+    /// dimension's offset follows the kind of dimension it is, and an
+    /// ordinate reads its axis from the direction the pointer went, so
+    /// a lock would fight the choice the user is making.
     pub fn line_anchor(&self) -> Option<Point> {
         use ToolKind as K;
         match self.kind {
@@ -350,8 +370,9 @@ impl Tool {
                 Stage::One(_, start) => Some(start),
                 _ => None,
             },
-            // The leader of a callout, from the anchor it points at.
-            K::Callout(_) => match &self.stage {
+            // The leader of a callout, from the anchor it points at,
+            // and of a radius or diameter, from the circle it measures.
+            K::Callout(_) | K::DimRadius { .. } => match &self.stage {
                 Stage::One(Some(a), _) => Some(a.sheet),
                 _ => None,
             },
@@ -367,6 +388,14 @@ impl Tool {
     /// it calls this), so the free coordinate stays on the grid and the
     /// locked one comes from the anchor.
     pub fn constrained(&self, p: Point) -> Point {
+        // Placing the section (its third click): square to the cut.
+        if self.kind == ToolKind::Section && self.poly.len() == 2 {
+            return if self.shift {
+                constrain_square(self.poly[0], self.poly[1], p)
+            } else {
+                p
+            };
+        }
         let Some(a) = self.line_anchor() else {
             return p;
         };
@@ -376,15 +405,18 @@ impl Tool {
         constrain_line(a, p, self.shift)
     }
 
-    /// The axis a drawing tool is locked to right now, for the status
-    /// bar; `None` when nothing is locked.
-    pub fn locked_axis(&self) -> Option<crate::drag::Axis> {
-        let a = self.line_anchor()?;
-        let p = self.pointer?;
+    /// What the status bar says about a drawing tool's Shift lock, or
+    /// `None` when nothing is locked.
+    pub fn lock_label(&self) -> Option<&'static str> {
         if !self.shift {
             return None;
         }
-        Some(crate::drag::Axis::of(p - a))
+        if self.kind == ToolKind::Section && self.poly.len() == 2 {
+            return Some("square to the cutting line (Shift)");
+        }
+        let a = self.line_anchor()?;
+        let p = self.pointer?;
+        Some(crate::drag::Axis::of(p - a).label())
     }
 
     /// Pointer moved.
@@ -420,7 +452,9 @@ impl Tool {
                             return Out::Nothing;
                         }
                         self.poly.push(b);
-                        Out::Hint("click on the side the section is seen from to place it")
+                        Out::Hint(
+                            "click on the side the section is seen from to place it (Shift: square to the cut)",
+                        )
                     }
                     _ => {
                         let (a, b) = (self.poly[0], self.poly[1]);
@@ -625,11 +659,15 @@ impl Tool {
             (K::DimLinear(_), Stage::Start) => "pick the first anchor",
             (K::DimLinear(_), Stage::One(..)) => "pick the second anchor",
             (K::DimLinear(_), Stage::Two(..)) => "click to set the offset",
-            (K::Section, _) => {
-                "click across a model view: the cutting line's two ends, then the side"
-            }
+            (K::Section, _) => match self.poly.len() {
+                0 => "click across a model view: the first end of the cutting line",
+                1 => "click the other end of the cutting line (Shift: horizontal or vertical)",
+                _ => "click the side the section is seen from (Shift: square to the cut)",
+            },
             (K::DimRadius { .. }, Stage::Start) => "pick a hole, arc or circle",
-            (K::DimRadius { .. }, _) => "click to set the leader direction",
+            (K::DimRadius { .. }, _) => {
+                "click to set the leader direction (Shift: horizontal or vertical)"
+            }
             (K::DimOrdinate, Stage::Start) => "pick the datum",
             (K::DimOrdinate, Stage::One(..)) => "pick the anchor to measure",
             (K::DimOrdinate, Stage::Two(..)) => "click to place the leader",
@@ -841,9 +879,9 @@ mod tests {
             Point::new(10.0, 40.0)
         );
         t.moved(Point::new(14.0, 40.0));
-        assert_eq!(t.locked_axis(), Some(crate::drag::Axis::Vertical));
+        assert_eq!(t.lock_label(), Some("locked to vertical (Shift)"));
         t.shift = false;
-        assert_eq!(t.locked_axis(), None);
+        assert_eq!(t.lock_label(), None);
         t.shift = true;
 
         // A polyline measures from the point before, not the first one.
@@ -868,7 +906,70 @@ mod tests {
                 t.constrained(Point::new(40.0, 14.0)),
                 Point::new(40.0, 14.0)
             );
-            assert_eq!(t.locked_axis(), None);
+            assert_eq!(t.lock_label(), None);
         }
+    }
+
+    /// The section tool: Shift squares the cutting line at the second
+    /// click and, at the third, puts the placement on the perpendicular
+    /// through the middle of the cut, on the side the pointer is on.
+    #[test]
+    fn shift_squares_the_section_and_its_placement() {
+        let mut t = Tool::new(ToolKind::Section);
+        t.shift = true;
+        // First end.
+        t.click(t.constrained(Point::new(20.0, 100.0)), None);
+        // Second end, 4 mm off the horizontal: pulled onto it.
+        let b = t.constrained(Point::new(80.0, 104.0));
+        assert_eq!(b, Point::new(80.0, 100.0));
+        t.click(b, None);
+        assert_eq!(t.poly, vec![Point::new(20.0, 100.0), b]);
+        // Third click: square to the cut, through its middle (x 50).
+        let q = t.constrained(Point::new(64.0, 160.0));
+        assert_eq!(q, Point::new(50.0, 160.0));
+        assert_eq!(t.lock_label(), Some("square to the cutting line (Shift)"));
+        // The side the pointer is on is kept.
+        assert_eq!(
+            t.constrained(Point::new(30.0, 40.0)),
+            Point::new(50.0, 40.0)
+        );
+        // Without Shift the placement is free again.
+        t.shift = false;
+        assert_eq!(
+            t.constrained(Point::new(64.0, 160.0)),
+            Point::new(64.0, 160.0)
+        );
+        assert_eq!(t.lock_label(), None);
+        t.shift = true;
+        let out = t.click(t.constrained(Point::new(64.0, 160.0)), None);
+        assert_eq!(
+            out,
+            Out::Place(Placement::Section {
+                a: Point::new(20.0, 100.0),
+                b: Point::new(80.0, 100.0),
+                at: Point::new(50.0, 160.0)
+            })
+        );
+    }
+
+    /// A cutting line at an angle: the placement runs along its normal.
+    #[test]
+    fn a_slanted_cut_places_along_its_normal() {
+        let (a, b) = (Point::new(0.0, 0.0), Point::new(10.0, 10.0));
+        // Middle (5,5), normal (1,-1)/sqrt2: the pointer at (12,0)
+        // projects to (11,-1), and a point already on that normal
+        // stays where it is.
+        let q = constrain_square(a, b, Point::new(12.0, 0.0));
+        assert!(
+            (q.x - 11.0).abs() < 1e-9 && (q.y + 1.0).abs() < 1e-9,
+            "{q:?}"
+        );
+        let r = constrain_square(a, b, Point::new(10.0, 0.0));
+        assert!((r.x - 10.0).abs() < 1e-9 && r.y.abs() < 1e-9, "{r:?}");
+        // A zero-length cut leaves the point alone.
+        assert_eq!(
+            constrain_square(a, a, Point::new(3.0, 4.0)),
+            Point::new(3.0, 4.0)
+        );
     }
 }

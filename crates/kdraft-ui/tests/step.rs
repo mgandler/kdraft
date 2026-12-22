@@ -65,6 +65,58 @@ fn click(h: &mut Harness<'_, App>, p: egui::Pos2) {
     h.run_steps(2);
 }
 
+/// A click with Shift held (axis locks of the section tool).
+fn click_shift(h: &mut Harness<'_, App>, p: egui::Pos2) {
+    let m = egui::Modifiers::SHIFT;
+    h.event(egui::Event::ModifiersChanged(m));
+    h.hover_at(p);
+    h.step();
+    for pressed in [true, false] {
+        h.event(egui::Event::ModifiersChanged(m));
+        h.event(egui::Event::PointerButton {
+            pos: p,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: m,
+        });
+        h.step();
+    }
+    h.run_steps(2);
+    h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    h.step();
+}
+
+/// A drag with Shift held throughout.
+fn drag_shift(h: &mut Harness<'_, App>, from: egui::Pos2, to: egui::Pos2) {
+    let m = egui::Modifiers::SHIFT;
+    h.event(egui::Event::ModifiersChanged(m));
+    h.hover_at(from);
+    h.step();
+    h.event(egui::Event::PointerButton {
+        pos: from,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: m,
+    });
+    h.step();
+    for k in 1..=6 {
+        h.event(egui::Event::ModifiersChanged(m));
+        h.event(egui::Event::PointerMoved(
+            from + (to - from) * (k as f32 / 6.0),
+        ));
+        h.step();
+    }
+    h.event(egui::Event::PointerButton {
+        pos: to,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: m,
+    });
+    h.run_steps(3);
+    h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    h.step();
+}
+
 #[test]
 fn a_step_file_opens_as_a_drawing_set() {
     let dir = tempfile::tempdir().unwrap();
@@ -508,5 +560,76 @@ fn a_model_view_can_be_turned_mirrored_and_seen_from_below() {
     assert_eq!(
         model_views(h.state())[0].model_view().unwrap().orientation,
         "isometric_below"
+    );
+}
+
+/// Shift at the third click of the section tool: the section is placed
+/// on the perpendicular through the middle of the cutting line, and the
+/// status bar says so. Shift while dragging the whole cutting line locks
+/// that move to one axis. (Reported by the user: "positioning a section
+/// view, the arrow cannot be locked by pressing shift".)
+#[test]
+fn shift_squares_the_section_placement_and_locks_the_line_drag() {
+    use kdraft_board::geom::Point;
+    let dir = tempfile::tempdir().unwrap();
+    let step = dir.path().join("plate.step");
+    std::fs::copy(fixture("plate.step"), &step).unwrap();
+    let mut h = harness(Session::empty().unwrap());
+    h.run_steps(2);
+    h.state_mut().open_at_start(step);
+    wait(&mut h, "document", |a| a.s.doc_path().is_some());
+    h.state_mut().run_named("fit_page");
+    h.run_steps(3);
+    let front = model_views(h.state())[0].clone();
+    let map = h.state().s.models.transform(&front).unwrap();
+    h.state_mut().run_id("tool.section");
+    h.run_steps(2);
+
+    // A vertical cutting line through the hole.
+    let (a, b) = (map.to_sheet([20.0, -2.0]), map.to_sheet([20.0, 8.0]));
+    let p0 = screen(h.state(), a);
+    click(&mut h, p0);
+    let p1 = screen(h.state(), b);
+    click(&mut h, p1);
+    let mid = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+    // Third click well off the perpendicular: 40 mm to the left and
+    // 25 mm down. With Shift it is pulled back onto it.
+    let off = Point::new(mid.x - 40.0, mid.y + 25.0);
+    let p2 = screen(h.state(), off);
+    h.event(egui::Event::ModifiersChanged(egui::Modifiers::SHIFT));
+    h.hover_at(p2);
+    h.run_steps(2);
+    assert_eq!(
+        h.state().tool.lock_label(),
+        Some("square to the cutting line (Shift)"),
+        "the status bar says nothing about the lock"
+    );
+    click_shift(&mut h, p2);
+    let sv = section_view(h.state()).expect("a section view");
+    assert!(
+        (sv.at.y - mid.y).abs() < 0.3,
+        "the section is not square to the cut: {:?} mid {mid:?}",
+        sv.at
+    );
+    assert!(sv.at.x < mid.x - 30.0, "{:?}", sv.at);
+
+    // The whole cutting line, dragged with Shift: one axis only.
+    h.state_mut()
+        .cmd("select.set", json!({ "ids": [front.id.0] }));
+    h.run_steps(3);
+    let sec = section_view(h.state()).unwrap().section().unwrap();
+    let (la, lb) = sec.line();
+    let c = [(la[0] + lb[0]) / 2.0, (la[1] + lb[1]) / 2.0];
+    let m0 = screen(h.state(), map.to_sheet(c));
+    let m1 = screen(h.state(), map.to_sheet([c[0] + 6.0, c[1] + 2.0]));
+    drag_shift(&mut h, m0, m1);
+    let s2 = section_view(h.state()).unwrap().section().unwrap();
+    assert!(
+        (s2.from[0] - sec.from[0] - 6.0).abs() < 0.4,
+        "{s2:?} {sec:?}"
+    );
+    assert!(
+        (s2.from[1] - sec.from[1]).abs() < 0.05,
+        "the drag was not locked: {s2:?} {sec:?}"
     );
 }
