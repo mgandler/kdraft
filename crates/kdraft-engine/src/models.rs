@@ -46,13 +46,40 @@ fn set_progress(p: Option<&str>) {
     }
 }
 
-/// STEP access as configured.
+thread_local! {
+    /// The cancel flag of the job this thread is running, if any: a
+    /// background worker sets it around a job so that a cut whose view
+    /// has gone stops instead of running to the end.
+    static CANCEL: std::cell::RefCell<Option<kdraft_step::Cancel>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with `c` as this thread's cancel flag (nested calls keep
+/// the outer one once `f` returns).
+pub fn with_cancel<T>(c: kdraft_step::Cancel, f: impl FnOnce() -> T) -> T {
+    let before = CANCEL.with(|g| g.borrow_mut().replace(c));
+    let r = f();
+    CANCEL.with(|g| *g.borrow_mut() = before);
+    r
+}
+
+/// This thread's cancel flag.
+pub fn cancel_flag() -> Option<kdraft_step::Cancel> {
+    CANCEL.with(|g| g.borrow().clone())
+}
+
+/// Whether this thread's work has been cancelled.
+pub fn cancelled() -> bool {
+    cancel_flag().is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// STEP access as configured, with this thread's cancel flag.
 pub fn step() -> Step {
     let backend = match WORKER.read().ok().and_then(|g| g.clone()) {
         Some(exe) => Backend::Child(exe),
         None => Backend::InProcess,
     };
-    Step::new(step_cache(), backend)
+    Step::new(step_cache(), backend).with_cancel(cancel_flag())
 }
 
 /// Whether a path names a STEP file (`.step`, `.stp`).

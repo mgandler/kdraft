@@ -198,8 +198,8 @@ fn grow(b: BBox, d: f64) -> BBox {
 /// [`run_raster`] with the pixels converted to egui's image on the
 /// calling (worker) thread: the conversion of a 4096 pixel raster takes
 /// tens of milliseconds and must not land in a frame.
-pub fn run_raster_image(j: RasterJob) -> RasterOut {
-    let mut out = run_raster(j);
+pub fn run_raster_image(j: RasterJob, cancel: &crate::worker::Cancel) -> RasterOut {
+    let mut out = run_raster_with(j, Some(cancel));
     if out.size[0] > 0 && out.size[1] > 0 && out.error.is_none() {
         out.image = Some(eframe::egui::ColorImage::from_rgba_premultiplied(
             out.size, &out.rgba,
@@ -210,6 +210,25 @@ pub fn run_raster_image(j: RasterJob) -> RasterOut {
 }
 
 pub fn run_raster(j: RasterJob) -> RasterOut {
+    run_raster_with(j, None)
+}
+
+/// [`run_raster`] with the job's cancel flag: a model view's cut asks
+/// it between parts and stops as soon as it can. A cancelled job's
+/// result is marked `gone`, so the editor drops it without a word --
+/// the only thing that cancels a job is its item being deleted.
+pub fn run_raster_with(j: RasterJob, cancel: Option<&crate::worker::Cancel>) -> RasterOut {
+    let Some(c) = cancel else {
+        return run_raster_inner(j);
+    };
+    let mut out = kdraft_engine::models::with_cancel(Arc::clone(c), || run_raster_inner(j));
+    if c.load(std::sync::atomic::Ordering::Relaxed) {
+        out.gone = true;
+    }
+    out
+}
+
+fn run_raster_inner(j: RasterJob) -> RasterOut {
     let fonts = Arc::clone(&j.inputs.fonts);
     let mut out = RasterOut {
         key: j.key,
@@ -392,7 +411,7 @@ pub fn doc_path_for(board: &std::path::Path) -> PathBuf {
     board.with_file_name(format!("{stem}.kdraft"))
 }
 
-pub fn run_io(j: IoJob) -> IoOut {
+pub fn run_io(j: IoJob, _cancel: &crate::worker::Cancel) -> IoOut {
     match j {
         IoJob::Open(p) => IoOut::Opened(
             Session::open(&p)
@@ -554,7 +573,7 @@ pub enum CliOut {
     },
 }
 
-pub fn run_cli(j: CliJob) -> CliOut {
+pub fn run_cli(j: CliJob, _cancel: &crate::worker::Cancel) -> CliOut {
     match j {
         CliJob::Discover { choice, vars } => {
             let (r, fake) = runner();
@@ -720,20 +739,24 @@ mod tests {
         );
         let job =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/odb/minimal");
-        let out = run_io(IoJob::NewForBoard {
-            board: job.clone(),
-            kicad: None,
-            defaults: Box::default(),
-            palette: None,
-            step: None,
-        });
+        let nothing = crate::worker::Cancel::default();
+        let out = run_io(
+            IoJob::NewForBoard {
+                board: job.clone(),
+                kicad: None,
+                defaults: Box::default(),
+                palette: None,
+                step: None,
+            },
+            &nothing,
+        );
         let IoOut::Opened(Ok(s)) = out else {
             panic!("job did not open")
         };
         assert!(s.doc().source.format.is_odb());
         assert_eq!(s.board().unwrap().footprints.len(), 4);
         let f = s.board_state().format.clone();
-        let IoOut::Board(_, Ok(b)) = run_io(IoJob::LoadBoard(job, f)) else {
+        let IoOut::Board(_, Ok(b)) = run_io(IoJob::LoadBoard(job, f), &nothing) else {
             panic!("job did not reload")
         };
         assert_eq!(b.hash, s.board().unwrap().hash);
@@ -873,6 +896,43 @@ mod tests {
         });
         assert_eq!(t.size[0], 160);
         assert_eq!(t.size[1], 114);
+    }
+
+    /// A job whose slot was cancelled comes back marked `gone`, so the
+    /// editor drops it without a word, and the thread's cancel flag is
+    /// the one the STEP kernel asks (`models::step()` carries it).
+    #[test]
+    fn a_cancelled_raster_job_is_dropped() {
+        let mut s = session();
+        let (inputs, _) = RenderInputs::from_session(&mut s, None).unwrap();
+        let inputs = Arc::new(inputs);
+        let item = s.doc().pages[0].items[0].clone();
+        let job = |inputs: Arc<RenderInputs>| RasterJob {
+            rev: 0,
+            inputs,
+            what: RasterWhat::Item {
+                item: Box::new(item.clone()),
+            },
+            key: [0; 32],
+            bucket: camera::zoom_bucket(2.0),
+            pixels_per_point: 1.0,
+            thumb_width: 0.0,
+            max_side: 4096.0,
+        };
+        let flag = crate::worker::Cancel::default();
+        let out = run_raster_with(job(Arc::clone(&inputs)), Some(&flag));
+        assert!(!out.gone, "nothing was cancelled");
+        flag.store(true, std::sync::atomic::Ordering::Relaxed);
+        let out = run_raster_with(job(inputs), Some(&flag));
+        assert!(out.gone, "a cancelled job should be dropped");
+        // The flag reaches the STEP side for the length of the job and
+        // no longer.
+        assert!(!kdraft_engine::models::cancelled());
+        kdraft_engine::models::with_cancel(Arc::clone(&flag), || {
+            assert!(kdraft_engine::models::cancelled());
+            assert!(kdraft_engine::models::step().cancelled());
+        });
+        assert!(!kdraft_engine::models::cancelled());
     }
 }
 

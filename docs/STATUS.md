@@ -1764,6 +1764,44 @@ From the user: "allow recoloring the section line to highlight it".
   black, the document's green and one section's red, with the view's own
   lines black throughout.
 
+## A cut stops when its view is deleted (2026-12-22)
+
+From the user: "deleting a section view doesnt stop the renderer from
+creating the cut midway".
+
+- The cause: `Worker::cancel_where` drained the waiting queue only
+  (`q.jobs.retain`), so a job already picked up ran to the end. The
+  result was handled correctly (`apply_rasters` drops results whose slot
+  has gone), but the OCCT cut kept grinding and the job counter kept
+  showing it.
+- **Can a running wasm call be interrupted?** No, not from outside, and
+  not without a change upstream. wasmtime's epoch interruption and fuel
+  are set on the store, and `occt-wasm` keeps its store private; its
+  `engine_config()` turns on SIMD, tail calls and exceptions only.
+  Building the engine with `epoch_interruption(true)` and no way to call
+  `set_epoch_deadline` would trap every call at once, so that door is
+  shut until `occt-wasm` exposes the store or a cancel token. (The same
+  reason is why imports run in a child process.)
+- It is not needed for the cut: `cut_and_draw` is a loop of short kernel
+  calls (`side_of` per part, a boolean per straddling part) and then one
+  hidden-line pass. A `kdraft_step::Cancel` flag is asked between parts
+  and before the hidden-line pass, so the longest wait is one part or
+  one hidden-line pass; the call returns `StepError::Cancelled` and
+  nothing is written to the cache. The child backend kills the worker
+  process at its next 30 ms poll.
+- The flag runs from the editor down: `Worker` keeps one per running
+  job, `cancel_where` sets it (and `busy()` stops counting flagged
+  jobs), the render thread puts it in a thread-local
+  (`models::with_cancel`) that `models::step()` hands to `Step`, and a
+  cancelled raster comes back `gone`, which the editor already drops in
+  silence. Other long jobs can take the same flag now: the worker gives
+  one to every job.
+- Tests: `a_running_job_can_be_cancelled` (worker.rs),
+  `a_cut_stops_when_it_is_cancelled` (kdraft-step, with the kernel: the
+  cut gives up at once, nothing is cached, and the same request goes
+  through once the flag is cleared) and `a_cancelled_raster_job_is_dropped`
+  (jobs.rs, including that the thread-local reaches `Step`).
+
 ## Verified on Windows by a person (user, 2026-11-25, build f4d25ba)
 
 - The new editor (styles, editing, links, layer colours, 3D) builds and

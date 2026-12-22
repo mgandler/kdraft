@@ -4,15 +4,22 @@
 //! repaint request) is called after each result.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 
 type Waker = Arc<dyn Fn() + Send + Sync>;
 
+/// The flag a running job is given: set when the job's slot is no
+/// longer wanted. A job that can stop early looks at it; one that
+/// cannot simply finishes and its result is dropped.
+pub type Cancel = Arc<AtomicBool>;
+
 struct Queue<J> {
     jobs: VecDeque<(String, J)>,
-    running: usize,
+    /// Jobs picked up and not yet finished, with their cancel flags.
+    running: Vec<(String, Cancel)>,
     closed: bool,
 }
 
@@ -32,13 +39,13 @@ impl<J: Send + 'static, R: Send + 'static> Worker<J, R> {
     pub fn new(
         name: &str,
         threads: usize,
-        f: impl Fn(J) -> R + Send + Sync + 'static,
+        f: impl Fn(J, &Cancel) -> R + Send + Sync + 'static,
         waker: Waker,
     ) -> Worker<J, R> {
         let shared = Arc::new(Shared {
             q: Mutex::new(Queue {
                 jobs: VecDeque::new(),
-                running: 0,
+                running: Vec::new(),
                 closed: false,
             }),
             cv: Condvar::new(),
@@ -54,7 +61,7 @@ impl<J: Send + 'static, R: Send + 'static> Worker<J, R> {
             let spawned = std::thread::Builder::new()
                 .name(format!("{name}-{i}"))
                 .spawn(move || loop {
-                    let job = {
+                    let (job, cancel) = {
                         // A poisoned lock means a job panicked; the queue
                         // itself is still consistent.
                         let mut q = shared.q.lock().unwrap_or_else(|e| e.into_inner());
@@ -63,17 +70,21 @@ impl<J: Send + 'static, R: Send + 'static> Worker<J, R> {
                                 return;
                             }
                             if let Some(j) = q.jobs.pop_front() {
-                                q.running += 1;
-                                break j;
+                                let c: Cancel = Arc::new(AtomicBool::new(false));
+                                q.running.push((j.0.clone(), Arc::clone(&c)));
+                                break (j, c);
                             }
                             q = shared.cv.wait(q).unwrap_or_else(|e| e.into_inner());
                         }
                     };
                     let (slot, j) = job;
-                    let r = f(j);
+                    let r = f(j, &cancel);
                     {
                         let mut q = shared.q.lock().unwrap_or_else(|e| e.into_inner());
-                        q.running -= 1;
+                        if let Some(i) = q.running.iter().position(|(_, c)| Arc::ptr_eq(c, &cancel))
+                        {
+                            q.running.remove(i);
+                        }
                     }
                     if tx.send((slot, r)).is_err() {
                         return;
@@ -106,19 +117,32 @@ impl<J: Send + 'static, R: Send + 'static> Worker<J, R> {
         q.jobs.iter().any(|(s, _)| s == slot)
     }
 
-    /// Jobs waiting plus running.
+    /// Jobs waiting plus running; a running job whose flag is set is
+    /// not counted, so the status line stops showing work nobody wants.
     pub fn busy(&self) -> usize {
         let q = self.shared.q.lock().unwrap_or_else(|e| e.into_inner());
-        q.jobs.len() + q.running
+        q.jobs.len()
+            + q.running
+                .iter()
+                .filter(|(_, c)| !c.load(Ordering::Relaxed))
+                .count()
     }
 
-    /// Drops the waiting jobs whose slot `gone` says is no longer wanted;
-    /// returns how many.
+    /// Drops the waiting jobs whose slot `gone` says is no longer
+    /// wanted, and sets the cancel flag of the running ones; returns how
+    /// many were dropped or flagged.
     pub fn cancel_where(&self, gone: impl Fn(&str) -> bool) -> usize {
         let mut q = self.shared.q.lock().unwrap_or_else(|e| e.into_inner());
         let n = q.jobs.len();
         q.jobs.retain(|(s, _)| !gone(s));
-        n - q.jobs.len()
+        let dropped = n - q.jobs.len();
+        let mut flagged = 0;
+        for (s, c) in &q.running {
+            if gone(s) && !c.swap(true, Ordering::Relaxed) {
+                flagged += 1;
+            }
+        }
+        dropped + flagged
     }
 
     /// Drops all waiting jobs.
@@ -144,6 +168,10 @@ impl<J: Send + 'static, R: Send + 'static> Drop for Worker<J, R> {
             let mut q = self.shared.q.lock().unwrap_or_else(|e| e.into_inner());
             q.closed = true;
             q.jobs.clear();
+            // Running jobs that can stop early do.
+            for (_, c) in &q.running {
+                c.store(true, Ordering::Relaxed);
+            }
         }
         self.shared.cv.notify_all();
         // Running jobs finish on their own; the threads are not joined so
@@ -178,7 +206,7 @@ mod tests {
         let w = Worker::new(
             "t",
             2,
-            |x: u32| x * 2,
+            |x: u32, _c: &Cancel| x * 2,
             Arc::new(move || {
                 w2.fetch_add(1, Ordering::SeqCst);
             }),
@@ -204,7 +232,7 @@ mod tests {
         let w = Worker::new(
             "t",
             1,
-            move |x: u32| {
+            move |x: u32, _c: &Cancel| {
                 let (m, cv) = &*g;
                 let mut open = m.lock().unwrap();
                 while !*open {
@@ -240,7 +268,7 @@ mod tests {
         let w = Worker::new(
             "t",
             1,
-            move |x: u32| {
+            move |x: u32, _c: &Cancel| {
                 let (m, cv) = &*g;
                 let mut open = m.lock().unwrap();
                 while !*open {
@@ -268,5 +296,53 @@ mod tests {
         }
         let r = wait_for(&w, 2);
         assert_eq!(r, vec![("first".to_string(), 0), ("slot".to_string(), 5)]);
+    }
+
+    /// A job that has already started can be cancelled: its flag is set,
+    /// it is no longer counted as busy, and the job itself sees it.
+    #[test]
+    fn a_running_job_can_be_cancelled() {
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let seen = Arc::new(AtomicBool::new(false));
+        let (g, sn) = (Arc::clone(&gate), Arc::clone(&seen));
+        let w = Worker::new(
+            "t",
+            1,
+            move |x: u32, c: &Cancel| {
+                let (m, cv) = &*g;
+                let mut open = m.lock().unwrap();
+                while !*open {
+                    open = cv.wait(open).unwrap();
+                }
+                // What a long job does: look at the flag as it goes.
+                if c.load(Ordering::Relaxed) {
+                    sn.store(true, Ordering::Relaxed);
+                }
+                x
+            },
+            Arc::new(|| {}),
+        );
+        w.submit("item:a", 7);
+        let t = Instant::now();
+        while w.is_pending("item:a") && t.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        // Running, and counted.
+        assert_eq!(w.busy(), 1);
+        assert_eq!(w.cancel_where(|s| s == "item:a"), 1);
+        // Flagged: not work anybody is waiting for any more.
+        assert_eq!(w.busy(), 0);
+        // Cancelling twice counts once.
+        assert_eq!(w.cancel_where(|s| s == "item:a"), 0);
+        {
+            let (m, cv) = &*gate;
+            *m.lock().unwrap() = true;
+            cv.notify_all();
+        }
+        let r = wait_for(&w, 1);
+        assert_eq!(r, vec![("item:a".to_string(), 7)]);
+        assert!(seen.load(Ordering::Relaxed), "the job never saw the flag");
+        // The slot is clear again.
+        assert_eq!(w.busy(), 0);
     }
 }

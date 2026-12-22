@@ -23,6 +23,8 @@ pub enum StepError {
     },
     #[error("{file}: this build of kdraft has no STEP support (built without the `step` feature)")]
     NoKernel { file: String },
+    #[error("{file}: stopped, the drawing no longer needs it")]
+    Cancelled { file: String },
 }
 
 impl StepError {

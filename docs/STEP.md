@@ -46,6 +46,36 @@ there; progress lines go over its standard output. Kernel memory is
 capped through wasmtime's resource limiter (3072 MB by default; a refused
 growth ends the import with an error that names the file).
 
+### Stopping work that is no longer wanted
+
+Deleting a section view used to leave its cut running to the end: the
+background worker dropped only the jobs still waiting.
+
+A running WebAssembly call cannot be interrupted from outside here.
+wasmtime offers epoch interruption and fuel, but both are set on the
+*store*, and `occt-wasm` keeps its store private
+(`OcctKernel::engine_config()` turns on SIMD, tail calls and exceptions
+and nothing else); building the engine with `epoch_interruption(true)`
+without being able to call `set_epoch_deadline` would trap every call at
+once. So nothing short of a change upstream (an exposed store, or a
+cancel token in `occt-wasm`) can stop a call that has started.
+
+A cut does not need that, because it is **many** kernel calls from Rust:
+`side_of` per part, a boolean per part that straddles the plane, then one
+hidden-line pass. A `Cancel` flag (`Arc<AtomicBool>`, set by the editor
+when the item is deleted) is asked between parts and before the
+hidden-line pass, so the wait is one part or one hidden-line pass rather
+than the whole cut, and the call returns `StepError::Cancelled`. A
+cancelled run writes nothing to the cache. In the child backend the flag
+kills the worker process at the next poll (30 ms).
+
+The same flag is in the editor's worker threads, one per running job:
+`Worker::cancel_where` now sets it on running jobs as well as dropping
+waiting ones, `busy()` stops counting a flagged job so the status line
+tells the truth, and a cancelled raster result comes back marked `gone`
+and is dropped in silence. A job that cannot stop early (anything but a
+cut) simply finishes and its result is dropped, as before.
+
 ## The compiled module and the one `unsafe` block
 
 `occt-wasm` embeds the WebAssembly (about 5 MB compressed, 22 MB

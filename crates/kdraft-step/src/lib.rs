@@ -102,7 +102,7 @@ pub trait ModelKernel {
         params: &ImportParams,
         req: &SectionRequest,
         view: &View,
-        progress: &mut dyn FnMut(&str),
+        watch: &mut Watch<'_>,
     ) -> Result<SectionResult, StepError>;
 }
 
@@ -210,12 +210,42 @@ pub enum Backend {
 pub struct Step {
     pub cache: PathBuf,
     pub backend: Backend,
+    /// Set by the caller to stop a long run: the cut stops at the next
+    /// part or before the hidden-line pass, and a child worker is
+    /// killed. `None`: nothing cancels.
+    pub cancel: Option<Cancel>,
     /// Kernel memory limit, MB (WebAssembly allows up to 4096).
     pub memory_mb: u64,
     /// Time limit of one import or exact view (child process only).
     pub timeout: Duration,
     pub params: ImportParams,
 }
+
+/// How a long kernel run talks to its caller: progress notes out, the
+/// cancel flag in. One argument rather than two, because they always
+/// travel together and a kernel call already takes plenty.
+pub struct Watch<'a> {
+    pub progress: &'a mut dyn FnMut(&str),
+    pub cancel: &'a dyn Fn() -> bool,
+}
+
+impl Watch<'_> {
+    pub fn say(&mut self, what: &str) {
+        (self.progress)(what);
+    }
+
+    pub fn cancelled(&self) -> bool {
+        (self.cancel)()
+    }
+}
+
+/// A flag a caller sets to stop a long kernel run: the work stops at
+/// the next step it can and the call returns [`StepError::Cancelled`].
+/// A single kernel call cannot be interrupted from outside (the wasm
+/// engine is built without epoch interruption and its store is not
+/// reachable), so the wait is one part of a cut or one hidden-line
+/// pass; see `docs/STEP.md`.
+pub type Cancel = std::sync::Arc<std::sync::atomic::AtomicBool>;
 
 /// The blake3 hash of a file, hex.
 pub fn file_hash(path: &Path) -> Result<String, StepError> {
@@ -349,10 +379,25 @@ impl Step {
         Step {
             cache,
             backend,
+            cancel: None,
             memory_mb: 3072,
             timeout: Duration::from_secs(600),
             params: ImportParams::default(),
         }
+    }
+
+    /// The same access with a cancel flag (one job's).
+    #[must_use]
+    pub fn with_cancel(mut self, c: Option<Cancel>) -> Step {
+        self.cancel = c;
+        self
+    }
+
+    /// Whether the caller has asked for the work to stop.
+    pub fn cancelled(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed))
     }
 
     fn model_key(&self, hash: &str) -> String {
@@ -522,6 +567,11 @@ impl Step {
         match &self.backend {
             Backend::InProcess => {
                 let r = in_process::section(self, path, req, &view, progress)?;
+                if self.cancelled() {
+                    return Err(StepError::Cancelled {
+                        file: display(path),
+                    });
+                }
                 write_atomic(&file, &encode_section(&r));
                 Ok(r)
             }
@@ -603,6 +653,11 @@ impl Step {
                 if let Some(p) = l.strip_prefix("progress: ") {
                     progress(p);
                 }
+            }
+            if self.cancelled() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(StepError::Cancelled { file: name });
             }
             match child.try_wait() {
                 Ok(Some(s)) => break s,
@@ -715,7 +770,17 @@ mod in_process {
     ) -> Result<SectionResult, StepError> {
         let data = std::fs::read(path).map_err(|e| StepError::io("reading", path, e))?;
         let mut k = kernel::Occt::new(&s.cache, s.memory_mb, progress)?;
-        k.section(&display(path), &data, &s.params, req, view, progress)
+        let cancel = s.cancel.clone();
+        let stop = move || {
+            cancel
+                .as_ref()
+                .is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed))
+        };
+        let mut watch = Watch {
+            progress,
+            cancel: &stop,
+        };
+        k.section(&display(path), &data, &s.params, req, view, &mut watch)
     }
 }
 
@@ -908,6 +973,47 @@ mod tests {
             m.contains("part.step") && m.contains("no STEP support"),
             "{m}"
         );
+    }
+
+    /// A cut that nobody wants any more stops instead of running to the
+    /// end: with the flag already set, the kernel gives up at the first
+    /// part it would cut. (Reported by the user: deleting a section view
+    /// did not stop the renderer making the cut.)
+    #[cfg(feature = "kernel")]
+    #[test]
+    fn a_cut_stops_when_it_is_cancelled() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let t = tempfile::tempdir().unwrap();
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/step/plate.step");
+        let flag: Cancel = std::sync::Arc::new(AtomicBool::new(true));
+        let s =
+            Step::new(t.path().to_path_buf(), Backend::InProcess).with_cancel(Some(flag.clone()));
+        assert!(s.cancelled());
+        let req = SectionRequest {
+            plane: project::SectionPlane {
+                origin: [20.0, 0.0, 0.0],
+                normal: [1.0, 0.0, 0.0],
+            },
+            parts: vec![0],
+            excluded: Vec::new(),
+            fail: Vec::new(),
+        };
+        let e = s
+            .section(&path, "k", &req, [0.0, 0.0, 1.0], &mut |_| {})
+            .unwrap_err();
+        assert!(matches!(e, StepError::Cancelled { .. }), "{e:?}");
+        assert!(e.to_string().contains("plate.step"), "{e}");
+        // Nothing of a cancelled run is cached.
+        let views = t.path().join("step").join("views");
+        let n = std::fs::read_dir(&views)
+            .map(|d| d.filter_map(Result::ok).count())
+            .unwrap_or(0);
+        assert_eq!(n, 0, "a cancelled cut was written to the cache");
+        // With the flag cleared the same request goes through.
+        flag.store(false, Ordering::Relaxed);
+        let r = s.section(&path, "k", &req, [0.0, 0.0, 1.0], &mut |_| {});
+        assert!(r.is_ok(), "{r:?}");
     }
 
     #[test]

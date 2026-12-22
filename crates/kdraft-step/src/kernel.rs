@@ -428,10 +428,10 @@ impl ModelKernel for Occt {
         params: &ImportParams,
         req: &SectionRequest,
         view: &View,
-        progress: &mut dyn FnMut(&str),
+        watch: &mut crate::Watch<'_>,
     ) -> Result<SectionResult, StepError> {
         if self.loaded.as_ref().map(|(f, _)| f.as_str()) != Some(file) {
-            self.import(file, data, params, progress)?;
+            self.import(file, data, params, watch.progress)?;
         }
         let leaves: Vec<(usize, ShapeHandle)> = match &self.loaded {
             Some((_, l)) => req
@@ -441,15 +441,21 @@ impl ModelKernel for Occt {
                 .collect(),
             None => Vec::new(),
         };
-        progress("Cutting the model");
+        watch.say("Cutting the model");
         let defl = params.min_deflection.max(0.005);
+        let cancel = watch.cancel;
         let r = (|| -> Result<SectionResult, OcctError> {
             let k = self
                 .k
                 .as_mut()
                 .ok_or_else(|| OcctError::Memory("no kernel".into()))?;
-            cut_and_draw(k, &leaves, req, view, defl)
+            cut_and_draw(k, &leaves, req, view, defl, cancel)
         })();
+        if cancel() {
+            return Err(StepError::Cancelled {
+                file: file.to_string(),
+            });
+        }
         r.map_err(|e| self.err(file, e))
     }
 }
@@ -583,6 +589,11 @@ fn cut_and_draw(
     req: &SectionRequest,
     view: &View,
     defl: f64,
+    // Asked between parts and before the hidden-line pass: a cut that
+    // nothing wants any more stops there. A single kernel call cannot be
+    // interrupted (see `docs/STEP.md`), so the wait is at most one part
+    // or one hidden-line pass.
+    cancel: &dyn Fn() -> bool,
 ) -> Result<SectionResult, OcctError> {
     let plane = &req.plane;
     let n = crate::model::norm(plane.normal);
@@ -595,6 +606,9 @@ fn cut_and_draw(
     // The kept half: material on the far side of the plane.
     let mut half: Option<ShapeHandle> = None;
     for &(i, s) in leaves {
+        if cancel() {
+            return Ok(SectionResult::default());
+        }
         match side_of(k, s, &plane) {
             Ok(-1) => continue,
             Ok(1) => {
@@ -644,6 +658,9 @@ fn cut_and_draw(
                 keep.push(s);
             }
         }
+    }
+    if cancel() {
+        return Ok(SectionResult::default());
     }
     out.lines = hlr(k, &keep, view, defl)?;
     Ok(out)

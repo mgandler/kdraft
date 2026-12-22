@@ -500,7 +500,9 @@ impl App {
             checker: Worker::new(
                 "kdraft-check",
                 1,
-                |mut s: Session| (s.revision(), kdraft_engine::check::check(&mut s)),
+                |mut s: Session, _c: &crate::worker::Cancel| {
+                    (s.revision(), kdraft_engine::check::check(&mut s))
+                },
                 Arc::clone(&w),
             ),
             textures: HashMap::new(),
