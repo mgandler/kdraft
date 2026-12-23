@@ -329,7 +329,7 @@ impl App {
                     ui.ctx()
                         .request_repaint_after(std::time::Duration::from_millis(100));
                 } else if let Some(b) = self.s.item_bounds(it) {
-                    let status = self.progress_text(it, now - since);
+                    let status = self.progress_text(it, &slot, now - since);
                     if progress_mark(ui, &painter, to_rect(&b), &status, &t) {
                         self.progress_marks.push((slot, status));
                     }
@@ -361,13 +361,17 @@ impl App {
 
     /// What is being done for an item whose picture is not there yet,
     /// with the time it has taken once that is worth saying.
-    fn progress_text(&self, it: &Item, secs: f64) -> String {
+    fn progress_text(&self, it: &Item, slot: &str, secs: f64) -> String {
         use crate::strings as S;
         let what = match it {
             Item::View(v) if v.kind == kdraft_doc::ViewKind::Model => {
                 // The STEP worker says what it is doing (reading the
-                // model, removing hidden lines, cutting).
+                // model, removing hidden lines, cutting). It says so for
+                // the whole program, so only the view whose picture is
+                // being made takes it: one that waits its turn would
+                // show what is done for another.
                 let doing = kdraft_engine::models::progress()
+                    .filter(|_| self.render.is_running(slot))
                     .unwrap_or_else(|| S::PROGRESS_MODEL.to_string());
                 match v.section() {
                     Some(sec) => format!("Section {0}-{0}: {doing}", sec.letter),
