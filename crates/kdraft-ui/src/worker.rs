@@ -103,21 +103,29 @@ impl<J: Send + 'static, R: Send + 'static> Worker<J, R> {
     }
 
     /// Queues `job` for `slot`, replacing a pending job of the same
-    /// slot. A job of that slot that is already running is superseded by
-    /// this one, so its cancel flag is set: one that can stop early
-    /// (a section cut) does, instead of finishing a picture that is
-    /// about to be replaced.
+    /// slot. A job of that slot that is already running is left alone:
+    /// its result is still worth showing until the newer one is there
+    /// (see [`Worker::supersede`] for the jobs where it is not).
     pub fn submit(&self, slot: &str, job: J) {
         let mut q = self.shared.q.lock().unwrap_or_else(|e| e.into_inner());
         q.jobs.retain(|(s, _)| s != slot);
+        q.jobs.push_back((slot.to_string(), job));
+        drop(q);
+        self.shared.cv.notify_one();
+    }
+
+    /// Sets the cancel flag of the running job of `slot`. Only for work
+    /// that is long, can stop early and is known to be out of date (a
+    /// section cut whose plane has moved): cancelling throws the result
+    /// away, so doing it on every request would leave a slot whose job
+    /// takes longer than a frame without a picture for ever.
+    pub fn supersede(&self, slot: &str) {
+        let q = self.shared.q.lock().unwrap_or_else(|e| e.into_inner());
         for (s, c) in &q.running {
             if s == slot {
                 c.store(true, Ordering::Relaxed);
             }
         }
-        q.jobs.push_back((slot.to_string(), job));
-        drop(q);
-        self.shared.cv.notify_one();
     }
 
     /// Whether a job for `slot` is waiting (not yet started).
@@ -364,11 +372,16 @@ mod tests {
         assert_eq!(w.busy(), 0);
     }
 
-    /// A newer job for the same slot cancels the one running: "latest
-    /// wins" for work that has already started, not only for work that
-    /// waits.
+    /// A newer job for the same slot leaves the one running alone,
+    /// unless it is superseded on purpose.
     #[test]
-    fn a_newer_job_cancels_the_one_running() {
+    fn only_superseding_cancels_the_job_running() {
+        for supersede in [false, true] {
+            newer_job(supersede);
+        }
+    }
+
+    fn newer_job(supersede: bool) {
         let gate = Arc::new((Mutex::new(false), Condvar::new()));
         let g = Arc::clone(&gate);
         let w = Worker::new(
@@ -394,7 +407,9 @@ mod tests {
         while w.is_pending("item:v") && t.elapsed() < Duration::from_secs(5) {
             std::thread::sleep(Duration::from_millis(1));
         }
-        // The newer job supersedes the running one.
+        if supersede {
+            w.supersede("item:v");
+        }
         w.submit("item:v", 2);
         {
             let (m, cv) = &*gate;
@@ -404,8 +419,11 @@ mod tests {
         let r = wait_for(&w, 2);
         assert_eq!(
             r,
-            vec![("item:v".to_string(), 0), ("item:v".to_string(), 2)],
-            "the first job should have stopped and the second should have run"
+            vec![
+                ("item:v".to_string(), if supersede { 0 } else { 1 }),
+                ("item:v".to_string(), 2)
+            ],
+            "supersede: {supersede}"
         );
     }
 }

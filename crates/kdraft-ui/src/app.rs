@@ -263,6 +263,9 @@ pub struct App {
     /// a progress mark is drawn in the item's frame after
     /// [`PROGRESS_DELAY`].
     pub pending_since: HashMap<String, f64>,
+    /// What the render worker was last asked for, per slot: a picture
+    /// that is being made is not asked for again.
+    asked: HashMap<String, (Key, i32)>,
     /// The key of the last result of a slot that gave no picture (failed
     /// or empty): nothing more is coming for it, so no progress mark.
     pub settled_keys: HashMap<String, Key>,
@@ -570,6 +573,7 @@ impl App {
             boxes_cache: Mutex::new(None),
             rasters_applied: 0,
             pending_since: HashMap::new(),
+            asked: HashMap::new(),
             settled_keys: HashMap::new(),
             progress_marks: Vec::new(),
             hold_renders: false,
@@ -684,6 +688,7 @@ impl App {
     pub(crate) fn session_changed(&mut self) {
         self.textures.clear();
         self.render.clear();
+        self.asked.clear();
         self.inputs = None;
         self.inputs_for = None;
         self.plots = None;
@@ -1348,6 +1353,7 @@ impl App {
     fn prune_vanished(&mut self) {
         let ids = self.live_ids();
         let gone = |slot: &str| slot_vanished(slot, &ids);
+        self.asked.retain(|s, _| !gone(s));
         self.render.cancel_where(gone);
         self.textures.retain(|slot, _| !gone(slot));
     }
@@ -1373,12 +1379,20 @@ impl App {
         }
         let ids = self.live_ids();
         for (slot, mut r) in results {
+            if self.asked.get(&slot) == Some(&(r.key, r.bucket)) {
+                self.asked.remove(&slot);
+            }
             // A job that was already running when its page or item was
             // deleted renders from the document it started with, so it
             // does not know. Its result is dropped here; otherwise the
             // texture would stay until the next change of the document.
             if slot_vanished(&slot, &ids) {
                 self.textures.remove(&slot);
+                continue;
+            }
+            if r.cancelled {
+                // Superseded: the picture that is there stays until the
+                // newer one arrives.
                 continue;
             }
             if r.gone {
@@ -1455,15 +1469,34 @@ impl App {
         if !stale || self.render.is_pending(slot) || self.hold_renders {
             return;
         }
+        // Nothing to draw, or it failed: the same again would come of it.
+        if self.settled_keys.get(slot) == Some(&key) {
+            return;
+        }
         // A section view is cut by the STEP kernel, which takes about a
         // second on a real assembly. While the pointer is still moving
         // the plane changes every frame, so every cut would be stale
         // before it finished: the picture that is there stays until the
         // gesture ends, and the cut is made once, of where things ended
         // up.
-        if self.gesture_running() && is_section(&what) {
+        let section = is_section(&what);
+        if self.gesture_running() && section {
             return;
         }
+        // This is asked every frame, and a full copper layer takes many
+        // frames to draw: a picture that is on its way (its job runs, or
+        // its result has not been taken yet) is not asked for again.
+        if let Some((k, b)) = self.asked.get(slot) {
+            if *k == key && (*b == bucket || !settled) {
+                return;
+            }
+            // A cut of a plane that has moved is of no use; any other
+            // picture is shown until the newer one is there.
+            if section && *k != key {
+                self.render.supersede(slot);
+            }
+        }
+        self.asked.insert(slot.to_string(), (key, bucket));
         self.render.submit(
             slot,
             RasterJob {
@@ -1963,4 +1996,67 @@ impl App {
 fn slot_vanished(slot: &str, ids: &HashSet<String>) -> bool {
     slot.split_once(':')
         .is_some_and(|(kind, id)| matches!(kind, "thumb" | "sheet" | "item") && !ids.contains(id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A picture that takes many frames to make is asked for once and
+    /// arrives, although every frame wants it. (Each request used to
+    /// cancel the job that was running, so the page stayed empty.)
+    #[test]
+    fn a_slow_picture_arrives_although_every_frame_asks_for_it() {
+        let board =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/odb/minimal");
+        let jobs::IoOut::Opened(Ok(s)) = jobs::run_io(
+            jobs::IoJob::NewForBoard {
+                board,
+                kicad: None,
+                defaults: Box::default(),
+                palette: None,
+                step: None,
+            },
+            &crate::worker::Cancel::default(),
+        ) else {
+            panic!("job did not open")
+        };
+        let ctx = egui::Context::default();
+        let mut app = App::new(&ctx, *s, false);
+        let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let n = Arc::clone(&runs);
+        app.render = Worker::new(
+            "slow",
+            1,
+            move |j: RasterJob, c: &crate::worker::Cancel| {
+                n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(200));
+                jobs::run_raster_image(j, c)
+            },
+            Arc::new(|| {}),
+        );
+        app.refresh_inputs();
+        let item = app.s.doc().pages[0]
+            .items
+            .iter()
+            .find(|i| matches!(i, kdraft_doc::Item::View(_)))
+            .unwrap()
+            .clone();
+        let slot = format!("item:{}", item.id().unwrap().0);
+        let t = Instant::now();
+        while !app.textures.contains_key(&slot) && t.elapsed() < Duration::from_secs(10) {
+            app.want_texture(
+                &slot,
+                [7; 32],
+                RasterWhat::Item {
+                    item: Box::new(item.clone()),
+                },
+                0,
+            );
+            app.apply_rasters(&ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(app.textures.contains_key(&slot), "never arrived");
+        assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
 }

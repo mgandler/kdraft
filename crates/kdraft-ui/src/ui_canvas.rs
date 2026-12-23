@@ -375,7 +375,12 @@ impl App {
                 }
             }
             Item::View(v) if v.kind == kdraft_doc::ViewKind::Render3d => S::PROGRESS_3D.to_string(),
-            Item::View(_) if matches!(self.kicad, crate::app::KicadState::Found(_)) => {
+            // An ODB++ job or any other board that is not KiCad's own is
+            // drawn by kdraft itself.
+            Item::View(_)
+                if matches!(self.kicad, crate::app::KicadState::Found(_))
+                    && self.s.board().is_some_and(|b| b.origin.is_none()) =>
+            {
                 S::PROGRESS_KICAD.to_string()
             }
             _ => S::PROGRESS_DRAWING.to_string(),

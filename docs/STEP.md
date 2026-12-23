@@ -306,9 +306,11 @@ What follows from it:
   plane would change every frame and each cut would be stale before it
   finished. The picture that is there stays, and one cut is made when
   the gesture ends.
-- A newer job for the same picture cancels the cut that is running (see
-  "Stopping work that is no longer wanted"), so the kernel is not busy
-  with a plane the user has already left.
+- A cut whose plane has moved is cancelled while it runs
+  (`Worker::supersede`). Only then: a picture that is already on its way
+  is never asked for twice, and no other picture is cancelled by a newer
+  request. Cancelling on every request left any page that takes longer
+  than one frame to draw empty for ever.
 - Still to take: the STEP text is parsed twice per import
   (`import_step` and `xcaf_import_step`, 169 ms and 185 ms of the demo
   model's 591 ms), and the shapes of a model come back from BRep about

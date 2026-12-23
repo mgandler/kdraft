@@ -186,6 +186,9 @@ pub struct RasterOut {
     /// The page or item is not in the job's document any more (deleted
     /// while the job waited): an expected race, dropped quietly.
     pub gone: bool,
+    /// The job was cancelled while it ran: the result is worthless, but
+    /// says nothing about the picture that is on screen.
+    pub cancelled: bool,
 }
 
 fn grow(b: BBox, d: f64) -> BBox {
@@ -215,15 +218,14 @@ pub fn run_raster(j: RasterJob) -> RasterOut {
 
 /// [`run_raster`] with the job's cancel flag: a model view's cut asks
 /// it between parts and stops as soon as it can. A cancelled job's
-/// result is marked `gone`, so the editor drops it without a word --
-/// the only thing that cancels a job is its item being deleted.
+/// result is marked `cancelled`, so the editor drops it without a word.
 pub fn run_raster_with(j: RasterJob, cancel: Option<&crate::worker::Cancel>) -> RasterOut {
     let Some(c) = cancel else {
         return run_raster_inner(j);
     };
     let mut out = kdraft_engine::models::with_cancel(Arc::clone(c), || run_raster_inner(j));
     if c.load(std::sync::atomic::Ordering::Relaxed) {
-        out.gone = true;
+        out.cancelled = true;
     }
     out
 }
@@ -242,6 +244,7 @@ fn run_raster_inner(j: RasterJob) -> RasterOut {
         warnings: Vec::new(),
         error: None,
         gone: false,
+        cancelled: false,
     };
     let index = |id: &Id| j.inputs.doc.pages.iter().position(|p| &p.id == id);
     let (items, region, ppm, background) = match &j.what {
@@ -898,7 +901,7 @@ mod tests {
         assert_eq!(t.size[1], 114);
     }
 
-    /// A job whose slot was cancelled comes back marked `gone`, so the
+    /// A job whose slot was cancelled comes back marked `cancelled`, so the
     /// editor drops it without a word, and the thread's cancel flag is
     /// the one the STEP kernel asks (`models::step()` carries it).
     #[test]
@@ -921,10 +924,10 @@ mod tests {
         };
         let flag = crate::worker::Cancel::default();
         let out = run_raster_with(job(Arc::clone(&inputs)), Some(&flag));
-        assert!(!out.gone, "nothing was cancelled");
+        assert!(!out.cancelled, "nothing was cancelled");
         flag.store(true, std::sync::atomic::Ordering::Relaxed);
         let out = run_raster_with(job(inputs), Some(&flag));
-        assert!(out.gone, "a cancelled job should be dropped");
+        assert!(out.cancelled, "a cancelled job should be dropped");
         // The flag reaches the STEP side for the length of the job and
         // no longer.
         assert!(!kdraft_engine::models::cancelled());
