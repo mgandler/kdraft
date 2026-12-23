@@ -1828,14 +1828,21 @@ From the user: "after that you can improve the section cutting time".
   excluded parts and not on the view's place or style, so moving or
   recolouring a section has never asked for a new cut; said so in the
   docs with the rest.
-- Not done, with numbers, so the next pass can start there: the STEP
-  text is parsed **twice** per import (169 ms + 185 ms of the demo
-  model's 591 ms), and the shapes come back from BRep in 2 ms against
-  169 ms from STEP (133 KB for that model), so a BRep cache of the leaf
-  shapes would take most of the import off every cut; and the 258 ms of
-  module deserialising is paid per worker process, which a worker that
-  stayed alive would pay once in all.
-- Tests: `a_newer_job_cancels_the_one_running` (worker.rs) and
+- **The leaf shapes are now cached as BRep** beside the model, so a cut
+  reads them back (12 ms) instead of parsing the STEP text (591 ms):
+  the demo model's cut went from 1.14 s to 560 ms. The file carries the
+  model key and the leaves in part order; one that does not match or is
+  damaged is ignored, and a cut that had to read the STEP text writes
+  the shapes for the next one, so an older cache heals itself. A cut
+  from the cache is tested to draw the same lines and the same cut faces
+  as one from the file.
+- Not done, with numbers, so the next pass can start there: the 258 ms
+  of module deserialising is paid per worker process -- most of what is
+  left of a small model's cut -- which a worker that stayed alive would
+  pay once in all; and the exact hidden-line pass is two thirds of the
+  cut itself, where a coarser deflection for a preview would be the
+  lever.
+- Tests: `only_superseding_cancels_the_job_running` (worker.rs) and
   `no_cut_is_asked_for_while_the_cutting_line_is_dragged`
   (`crates/kdraft-ui/tests/step.rs`, which fails without the hold).
 

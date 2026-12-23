@@ -901,3 +901,82 @@ fn brep_against_step_import() {
     );
     assert_eq!(a, b);
 }
+
+/// The leaf shapes written beside a model are used for later cuts, and
+/// a cut from them is the same drawing as one from the STEP text. A
+/// damaged file is ignored rather than trusted.
+#[test]
+fn a_cut_from_the_cached_shapes_matches_one_from_the_step_file() {
+    let t = tempfile::tempdir().unwrap();
+    let s = step(t.path());
+    let path = fixtures().join("controller-module.step");
+    let (m, key) = s.import(&path, &mut |_| {}).unwrap();
+    let leaves = t
+        .path()
+        .join("step")
+        .join("models")
+        .join(format!("{key}.leaves"));
+    assert!(leaves.exists(), "the import wrote no leaf shapes");
+    let views = t.path().join("step").join("views");
+    let req = SectionRequest {
+        plane: SectionPlane {
+            origin: m.bbox.center(),
+            normal: [1.0, 0.0, 0.0],
+        },
+        parts: (0..m.parts.len()).collect(),
+        excluded: Vec::new(),
+        fail: Vec::new(),
+    };
+    let cut = |s: &Step| {
+        s.section(&path, &key, &req, [0.0, 0.0, 1.0], &mut |_| {})
+            .unwrap()
+    };
+    // From the cached shapes.
+    let quick = cut(&s);
+    // The same cut with no cached shapes: the STEP text is read again.
+    let _ = std::fs::remove_dir_all(&views);
+    let saved = std::fs::read(&leaves).unwrap();
+    std::fs::remove_file(&leaves).unwrap();
+    let slow = cut(&s);
+    assert_eq!(quick.lines.len(), slow.lines.len());
+    assert_eq!(quick.failed, slow.failed);
+    assert_eq!(quick.warnings, slow.warnings);
+    assert_eq!(quick.faces.len(), slow.faces.len());
+    for (a, b) in quick.faces.iter().zip(&slow.faces) {
+        assert_eq!(a.part, b.part);
+        let area = |f: &kdraft_step::project::CutFace| -> f64 {
+            f.loops.iter().map(|l| loop_area(l).abs()).sum()
+        };
+        assert!(
+            (area(a) - area(b)).abs() < 1e-6,
+            "part {}: {} against {}",
+            a.part,
+            area(a),
+            area(b)
+        );
+    }
+    assert!(!quick.faces.is_empty(), "nothing was cut");
+    // A damaged file is not trusted: the cut still comes out right.
+    let _ = std::fs::remove_dir_all(&views);
+    std::fs::write(&leaves, &saved[..saved.len() / 2]).unwrap();
+    let broken = cut(&s);
+    assert_eq!(broken.lines.len(), slow.lines.len());
+    assert_eq!(broken.faces.len(), slow.faces.len());
+    // A cut that had to read the STEP text writes the shapes for the
+    // next one, so an older cache heals itself.
+    let _ = std::fs::remove_dir_all(&views);
+    std::fs::remove_file(&leaves).unwrap();
+    let healed = cut(&s);
+    assert!(leaves.exists(), "the cut wrote no leaf shapes");
+    assert_eq!(healed.lines.len(), slow.lines.len());
+    // And the next cut uses them.
+    let _ = std::fs::remove_dir_all(&views);
+    assert_eq!(cut(&s).lines.len(), slow.lines.len());
+    // A file of another model is not trusted either (the key is in it).
+    let _ = std::fs::remove_dir_all(&views);
+    let other = t.path().join("step").join("models").join("other.leaves");
+    std::fs::copy(&leaves, &other).ok();
+    std::fs::write(&leaves, &saved).unwrap();
+    let again = cut(&s);
+    assert_eq!(again.lines.len(), slow.lines.len());
+}

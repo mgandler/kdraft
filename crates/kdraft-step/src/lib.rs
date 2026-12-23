@@ -71,6 +71,13 @@ impl ImportParams {
 /// What a model kernel does for kdraft. OpenCascade (WebAssembly) is the
 /// one implementation; a native build could replace it.
 pub trait ModelKernel {
+    /// The leaf shapes of the model read last, one BRep each in part
+    /// order (see [`encode_leaves`]); `None` when there are none or the
+    /// kernel cannot write them. Used to spare a later cut the STEP parse.
+    fn leaves_brep(&mut self) -> Option<Vec<Vec<u8>>> {
+        None
+    }
+
     /// Reads a STEP file (`file` names it in messages).
     fn import(
         &mut self,
@@ -97,8 +104,7 @@ pub trait ModelKernel {
     /// faces as outlines.
     fn section(
         &mut self,
-        file: &str,
-        data: &[u8],
+        src: &Shapes<'_>,
         params: &ImportParams,
         req: &SectionRequest,
         view: &View,
@@ -219,6 +225,67 @@ pub struct Step {
     /// Time limit of one import or exact view (child process only).
     pub timeout: Duration,
     pub params: ImportParams,
+}
+
+/// Where a cut gets its shapes: the leaves of an earlier import when
+/// the cache has them (quick), else the STEP text (slow).
+pub struct Shapes<'a> {
+    /// Names the model in messages.
+    pub file: &'a str,
+    /// The STEP text.
+    pub step: &'a [u8],
+    /// The model's leaf shapes as BRep, in part order; the STEP text is
+    /// parsed when this is `None` or does not fit the model.
+    pub leaves: Option<&'a [Vec<u8>]>,
+}
+
+/// Header of a leaves blob: the format, then the model key and one BRep
+/// per leaf, each with its length.
+const LEAVES_MAGIC: &[u8; 8] = b"KDLEAF\x01\x00";
+
+/// The leaf shapes of a model, for the cache: `KDLEAF`, the model key,
+/// then each leaf's BRep with its length. Part order is the order here.
+pub fn encode_leaves(key: &str, leaves: &[Vec<u8>]) -> Vec<u8> {
+    let mut o = LEAVES_MAGIC.to_vec();
+    let k = key.as_bytes();
+    o.extend_from_slice(&(k.len() as u32).to_le_bytes());
+    o.extend_from_slice(k);
+    o.extend_from_slice(&(leaves.len() as u32).to_le_bytes());
+    for l in leaves {
+        o.extend_from_slice(&(l.len() as u32).to_le_bytes());
+        o.extend_from_slice(l);
+    }
+    o
+}
+
+/// The leaves of [`encode_leaves`], when the blob is whole and belongs
+/// to `key`; `None` otherwise (an older or damaged file is simply not
+/// used, and the STEP text is parsed instead).
+pub fn decode_leaves(b: &[u8], key: &str) -> Option<Vec<Vec<u8>>> {
+    let mut p = 0usize;
+    let take = |p: &mut usize, n: usize| -> Option<&[u8]> {
+        let r = b.get(*p..p.checked_add(n)?)?;
+        *p += n;
+        Some(r)
+    };
+    let u32_at = |p: &mut usize| -> Option<usize> {
+        let v = take(p, 4)?;
+        Some(u32::from_le_bytes([v[0], v[1], v[2], v[3]]) as usize)
+    };
+    if take(&mut p, 8)? != LEAVES_MAGIC {
+        return None;
+    }
+    let n = u32_at(&mut p)?;
+    if take(&mut p, n)? != key.as_bytes() {
+        return None;
+    }
+    let count = u32_at(&mut p)?;
+    let mut out = Vec::with_capacity(count.min(1 << 16));
+    for _ in 0..count {
+        let n = u32_at(&mut p)?;
+        out.push(take(&mut p, n)?.to_vec());
+    }
+    (p == b.len()).then_some(out)
 }
 
 /// How a long kernel run talks to its caller: progress notes out, the
@@ -418,6 +485,20 @@ impl Step {
             .join(format!("{key}.model"))
     }
 
+    /// The leaf shapes of `key` from the cache, when they are there and
+    /// whole.
+    fn cached_leaves(&self, key: &str) -> Option<Vec<Vec<u8>>> {
+        decode_leaves(&std::fs::read(self.leaves_file(key)).ok()?, key)
+    }
+
+    /// The leaf shapes of a model, beside its model file.
+    fn leaves_file(&self, key: &str) -> PathBuf {
+        self.cache
+            .join("step")
+            .join("models")
+            .join(format!("{key}.leaves"))
+    }
+
     /// The model of a STEP file: from the cache, else imported.
     pub fn import(
         &self,
@@ -440,7 +521,7 @@ impl Step {
         let _ = std::fs::create_dir_all(file.parent().unwrap_or(&self.cache));
         match &self.backend {
             Backend::InProcess => {
-                let m = in_process::import(self, path, progress)?;
+                let m = in_process::import(self, path, Some(&key), progress)?;
                 write_atomic(&file, &codec::encode(&m));
                 Ok((m, key))
             }
@@ -448,7 +529,13 @@ impl Step {
                 self.child(
                     exe,
                     path,
-                    &["import".into(), file.display().to_string()],
+                    &[
+                        "import".into(),
+                        file.display().to_string(),
+                        // The key, so the worker can write the leaf
+                        // shapes beside the model for later cuts.
+                        key.clone(),
+                    ],
                     progress,
                 )?;
                 let b = std::fs::read(&file).map_err(|e| StepError::io("reading", &file, e))?;
@@ -564,9 +651,22 @@ impl Step {
         }
         let _ = std::fs::create_dir_all(file.parent().unwrap_or(&self.cache));
         let view = project::section_view(&p, up);
+        // The leaf shapes of the import, when the cache has them: a cut
+        // then needs no STEP parse (the shapes come back about 85 times
+        // faster from BRep; see `docs/STEP.md`). A child worker reads
+        // the file itself, from the key it is given.
+        let leaves = self.cached_leaves(model_key);
         match &self.backend {
             Backend::InProcess => {
-                let r = in_process::section(self, path, req, &view, progress)?;
+                let r = in_process::section(
+                    self,
+                    path,
+                    Some(model_key),
+                    leaves.as_deref(),
+                    req,
+                    &view,
+                    progress,
+                )?;
                 if self.cancelled() {
                     return Err(StepError::Cancelled {
                         file: display(path),
@@ -589,6 +689,7 @@ impl Step {
                         csv_u(&req.parts),
                         csv_u(&req.excluded),
                         csv_u(&req.fail),
+                        model_key.to_string(),
                     ],
                     progress,
                 )?;
@@ -739,14 +840,23 @@ fn write_atomic(file: &Path, bytes: &[u8]) {
 mod in_process {
     use super::*;
 
+    /// Imports and, with `key`, writes the leaf shapes beside the model
+    /// so that a later cut needs no STEP parse.
     pub fn import(
         s: &Step,
         path: &Path,
+        key: Option<&str>,
         progress: &mut dyn FnMut(&str),
     ) -> Result<Model, StepError> {
         let data = std::fs::read(path).map_err(|e| StepError::io("reading", path, e))?;
         let mut k = kernel::Occt::new(&s.cache, s.memory_mb, progress)?;
-        k.import(&display(path), &data, &s.params, progress)
+        let m = k.import(&display(path), &data, &s.params, progress)?;
+        if let Some(key) = key {
+            if let Some(v) = k.leaves_brep() {
+                write_atomic(&s.leaves_file(key), &encode_leaves(key, &v));
+            }
+        }
+        Ok(m)
     }
 
     pub fn exact(
@@ -761,9 +871,14 @@ mod in_process {
         k.exact_lines(&display(path), &data, &s.params, parts, view, progress)
     }
 
+    /// `key` names the model in the cache: when the cut had to read the
+    /// STEP text (an older cache has no leaf shapes), the shapes are
+    /// written for the next one.
     pub fn section(
         s: &Step,
         path: &Path,
+        key: Option<&str>,
+        leaves: Option<&[Vec<u8>]>,
         req: &SectionRequest,
         view: &View,
         progress: &mut dyn FnMut(&str),
@@ -780,7 +895,25 @@ mod in_process {
             progress,
             cancel: &stop,
         };
-        k.section(&display(path), &data, &s.params, req, view, &mut watch)
+        let name = display(path);
+        // An older cache has no leaf shapes: read the model now and
+        // write them, so this cut and every later one skip the STEP
+        // text. Before the cut, which meshes what it touches and would
+        // put triangulations in the file.
+        if leaves.is_none() {
+            if let Some(key) = key {
+                k.import(&name, &data, &s.params, watch.progress)?;
+                if let Some(v) = k.leaves_brep() {
+                    write_atomic(&s.leaves_file(key), &encode_leaves(key, &v));
+                }
+            }
+        }
+        let src = Shapes {
+            file: &name,
+            step: &data,
+            leaves,
+        };
+        k.section(&src, &s.params, req, view, &mut watch)
     }
 }
 
@@ -788,7 +921,12 @@ mod in_process {
 mod in_process {
     use super::*;
 
-    pub fn import(_: &Step, path: &Path, _: &mut dyn FnMut(&str)) -> Result<Model, StepError> {
+    pub fn import(
+        _: &Step,
+        path: &Path,
+        _: Option<&str>,
+        _: &mut dyn FnMut(&str),
+    ) -> Result<Model, StepError> {
         Err(StepError::NoKernel {
             file: display(path),
         })
@@ -809,6 +947,8 @@ mod in_process {
     pub fn section(
         _: &Step,
         path: &Path,
+        _: Option<&str>,
+        _: Option<&[Vec<u8>]>,
         _: &SectionRequest,
         _: &View,
         _: &mut dyn FnMut(&str),
@@ -841,7 +981,9 @@ pub fn worker_main(args: &[String]) -> Option<i32> {
         s.memory_mb = a(6).parse().unwrap_or(3072);
         match job.as_str() {
             "import" => {
-                let m = in_process::import(&s, &file, &mut progress)?;
+                let key = a(7);
+                let key = (!key.is_empty()).then_some(key);
+                let m = in_process::import(&s, &file, key.as_deref(), &mut progress)?;
                 write_atomic(&out, &codec::encode(&m));
             }
             "exact" => {
@@ -877,7 +1019,17 @@ pub fn worker_main(args: &[String]) -> Option<i32> {
                     fail: parse_u(&a(11)),
                 };
                 let view = project::section_view(&req.plane, [up[0], up[1], up[2]]);
-                let r = in_process::section(&s, &file, &req, &view, &mut progress)?;
+                let key = a(12);
+                let leaves = s.cached_leaves(&key);
+                let r = in_process::section(
+                    &s,
+                    &file,
+                    (!key.is_empty()).then_some(key.as_str()),
+                    leaves.as_deref(),
+                    &req,
+                    &view,
+                    &mut progress,
+                )?;
                 write_atomic(&out, &encode_section(&r));
             }
             j => {

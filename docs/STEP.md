@@ -311,14 +311,28 @@ What follows from it:
   is never asked for twice, and no other picture is cancelled by a newer
   request. Cancelling on every request left any page that takes longer
   than one frame to draw empty for ever.
+- **The leaf shapes are cached as BRep** beside the model
+  (`<key>.leaves`, written by the import, and by the first cut when an
+  older cache has none). A cut then reads the shapes back instead of
+  parsing the STEP text: 12 ms instead of 591 ms for the demo model, and
+  the whole cut 560 ms instead of 1.14 s. The file holds the model key
+  and each leaf's BRep in part order; a file that does not match the key
+  or is damaged is ignored and the STEP text read as before.
+
+| Model | Section before | Section now |
+|---|---|---|
+| plate.step | 274 ms | 271 ms |
+| assembly.step | 276 ms | 263 ms |
+| controller-module.step (32 parts, 637 edges) | **1.14 s** | **560 ms** |
+
 - Still to take: the STEP text is parsed twice per import
   (`import_step` and `xcaf_import_step`, 169 ms and 185 ms of the demo
-  model's 591 ms), and the shapes of a model come back from BRep about
-  85 times faster than from STEP (2 ms against 169 ms for the demo
-  model, 133 KB), so caching the leaf shapes as BRep would remove most
-  of the per-cut import. The 250 ms of module deserialising is paid once
-  per worker process; a worker that stayed alive between cuts would pay
-  it once in all.
+  model's 591 ms), which now costs only the first import. The 250 ms of
+  module deserialising is paid once per worker process and is most of
+  what is left of a cut of a small model; a worker that stayed alive
+  between cuts would pay it once in all. Of the cut itself, the exact
+  hidden-line pass is the two thirds, and a coarser deflection for a
+  preview is the obvious lever if it ever needs one.
 
 ## Documents
 

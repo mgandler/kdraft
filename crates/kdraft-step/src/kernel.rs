@@ -117,6 +117,30 @@ impl Occt {
         })
     }
 
+    /// Puts the leaf shapes of an earlier import back into a fresh
+    /// kernel from their BRep. `None` when anything does not fit: the
+    /// caller then reads the STEP text instead.
+    fn load_leaves(&mut self, file: &str, blobs: &[Vec<u8>]) -> Option<()> {
+        if blobs.is_empty() {
+            return None;
+        }
+        let k = self.fresh().ok()?;
+        let mut handles = Vec::with_capacity(blobs.len());
+        for b in blobs {
+            match k.from_brep_binary(b) {
+                Ok(h) => handles.push(h),
+                Err(_) => {
+                    // A damaged or foreign blob: nothing is kept.
+                    self.k = None;
+                    self.loaded = None;
+                    return None;
+                }
+            }
+        }
+        self.loaded = Some((file.to_string(), handles));
+        Some(())
+    }
+
     fn err(&mut self, file: &str, e: OcctError) -> StepError {
         // After a trap the kernel's state is undefined: drop it.
         self.k = None;
@@ -424,19 +448,39 @@ impl ModelKernel for Occt {
         r.map_err(|e| self.err(file, e))
     }
 
+    fn leaves_brep(&mut self) -> Option<Vec<Vec<u8>>> {
+        let leaves = self.loaded.as_ref().map(|(_, l)| l.clone())?;
+        if leaves.is_empty() {
+            return None;
+        }
+        let k = self.k.as_mut()?;
+        let mut out = Vec::with_capacity(leaves.len());
+        for s in leaves {
+            out.push(k.to_brep_binary(s).ok()?);
+        }
+        Some(out)
+    }
+
     fn section(
         &mut self,
-        file: &str,
-        data: &[u8],
+        src: &crate::Shapes<'_>,
         params: &ImportParams,
         req: &SectionRequest,
         view: &View,
         watch: &mut crate::Watch<'_>,
     ) -> Result<SectionResult, StepError> {
+        let file = src.file;
         if self.loaded.as_ref().map(|(f, _)| f.as_str()) != Some(file) {
             let t = Instant::now();
-            self.import(file, data, params, watch.progress)?;
-            profile_say(|| format!("model read into the kernel in {:.0} ms", ms(t.elapsed())));
+            let from_brep = src.leaves.and_then(|b| self.load_leaves(file, b));
+            // (`load_leaves` leaves the kernel empty when it fails, so
+            // the STEP path below starts from a fresh one.)
+            if from_brep.is_some() {
+                profile_say(|| format!("shapes read from BRep in {:.0} ms", ms(t.elapsed())));
+            } else {
+                self.import(file, src.step, params, watch.progress)?;
+                profile_say(|| format!("model read into the kernel in {:.0} ms", ms(t.elapsed())));
+            }
         }
         let leaves: Vec<(usize, ShapeHandle)> = match &self.loaded {
             Some((_, l)) => req
