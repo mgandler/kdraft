@@ -241,9 +241,26 @@ jobs:
           sha256sum --check SHA256SUMS.txt
       - name: Notes
         run: |
+          # The part of CHANGELOG.md under "## <version>". A bullet wrapped
+          # over several lines is joined: the Releases page shows every
+          # line break.
+          awk -v v="$VERSION" '
+            /^## / { on = ($2 == v); next }
+            !on { next }
+            /^  [^ ]/ { sub(/^ +/, " "); line = line $0; next }
+            { if (n++) print line; line = $0 }
+            END { if (n) print line }
+          ' CHANGELOG.md | sed '/./,$!d' > target/changes.md
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ ! -s target/changes.md ]; then
+            echo "::warning::CHANGELOG.md has no section for $VERSION"
+          fi
           {
             if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-              echo "kdraft $VERSION."
+              if [ -s target/changes.md ]; then
+                cat target/changes.md
+              else
+                echo "kdraft $VERSION."
+              fi
             else
               echo "Built automatically from commit $GITHUB_SHA on main (version $VERSION in progress). It is replaced with every push; for a fixed version use a numbered release."
             fi

@@ -341,7 +341,10 @@ GitHub Actions runs these on every push to `main` and on pull requests
 pre-release "Development build" (tag `dev`); a tag `vX.Y.Z` that matches
 the version in `Cargo.toml` (and in `Packager.toml`) creates the release
 for that version; "Run workflow" on the Actions page only builds the
-files as artifacts. Locally, for the system you are on:
+files as artifacts. The text of a numbered release is the section of that
+version in [CHANGELOG.md](CHANGELOG.md).
+
+Locally, for the system you are on:
 
 ```
 cargo install cargo-packager --locked
